@@ -48,13 +48,14 @@ def client(application, tmp_path, monkeypatch):
 
 @pytest.fixture
 def account(client, monkeypatch):
-    from tools.support_tools import CUSTOMERS
+    from tools.support_tools import CUSTOMERS, TRANSACTIONS
     def create(customer_id="TEST001"):
         email = f"{customer_id.lower()}@example.test"
         monkeypatch.setitem(CUSTOMERS, customer_id, {
             "customer_id": customer_id, "email": email, "name": "Test Customer",
             "plan": "Basic", "status": "active",
         })
+        monkeypatch.setitem(TRANSACTIONS, customer_id, [])
         credentials = {"email": email, "password": "StrongPassword123!"}
         assert client.post("/auth/register", json=credentials).status_code == 200
         login = client.post("/auth/login", json=credentials)
