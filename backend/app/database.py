@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from datetime import datetime, timezone
 import uuid
@@ -78,7 +79,7 @@ def create_refund(
 ):
     conn = get_connection()
 
-    created_at = datetime.now().isoformat()
+    created_at = datetime.now(timezone.utc).isoformat()
 
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -186,32 +187,17 @@ def create_ticket(
     customer_id,
     issue,
 ):
-    conn = get_connection()
+    created_at = datetime.now(timezone.utc).isoformat()
 
-    created_at = datetime.utcnow().isoformat()
-
-    conn.execute(
-        """
-        INSERT INTO support_tickets (
-            ticket_id,
-            customer_id,
-            issue,
-            status,
-            created_at
+    # Commit or roll back before closing so failed inserts release the write lock.
+    with closing(get_connection()) as conn, conn:
+        conn.execute(
+            """
+            INSERT INTO support_tickets (ticket_id, customer_id, issue, status, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (ticket_id, customer_id, issue, "open", created_at),
         )
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (
-            ticket_id,
-            customer_id,
-            issue,
-            "open",
-            created_at,
-        ),
-    )
-
-    conn.commit()
-    conn.close()
 
     return {
         "ticket_id": ticket_id,

@@ -129,7 +129,7 @@ def check_refund_eligibility(
             "reason": "Only completed transactions can be refunded.",
         }
 
-    if refund_exists(transaction_id):
+    if refund_exists(customer_id, transaction_id):
         return {
             "success": True,
             "eligible": False,
@@ -214,14 +214,8 @@ def create_support_ticket(
     issue: str,
 ):
 
-    existing_tickets = get_tickets(customer_id)
-
-    ticket_number = len(existing_tickets) + 1
-
-    ticket_id = f"TICKET-{ticket_number:04d}"
-
     ticket = create_ticket(
-        ticket_id=ticket_id,
+        ticket_id=f"TICKET-{str(uuid.uuid4()).upper()}",
         customer_id=customer_id,
         issue=issue,
     )

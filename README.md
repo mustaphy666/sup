@@ -128,7 +128,7 @@ Return refund ID
 Example:
 
 ```text
-REFUND-0001
+REFUND-9A0C52B7D643
 Status: pending
 ```
 
@@ -141,11 +141,13 @@ The agent can create support tickets when an issue requires escalation.
 Example:
 
 ```text
-TICKET-0001
+TICKET-A31DA620-0C01-4A7C-9043-6DA68F673B5D
 Status: open
 ```
 
-Tickets are persisted in SQLite.
+SQLite stores tickets with a unique ID across all customers. New tickets use
+the `TICKET-` prefix followed by a UUID. Existing IDs such as `TICKET-0001`
+remain valid.
 
 ---
 

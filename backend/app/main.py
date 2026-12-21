@@ -1,11 +1,12 @@
 import os
+from contextlib import asynccontextmanager
+
 from dotenv import load_dotenv
 
 load_dotenv()
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from fastapi import FastAPI, HTTPException, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from app.auth.dependencies import get_current_user
@@ -15,14 +16,22 @@ from app.database import init_database
 from app.auth.routes import router as auth_router
 import time
 from collections import defaultdict, deque
-from fastapi import Request
+
+
 # ============================================================
 # APP
 # ============================================================
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_database()
+    yield
+
+
 app = FastAPI(
     title="SupportFlow AI",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 from app.core.logging_config import configure_logging
@@ -113,11 +122,6 @@ async def validation_exception_handler(request, exc):
             "details": exc.errors(),
         },
     )
-
-@app.on_event("startup")
-async def startup_event():
-    init_database()
-
 
 # ============================================================
 # REQUEST / RESPONSE MODELS

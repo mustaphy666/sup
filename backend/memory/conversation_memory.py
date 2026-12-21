@@ -1,6 +1,6 @@
 from pathlib import Path
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from app.database import DB_PATH
 
 
@@ -120,7 +120,7 @@ class ConversationMemory:
                     customer_id,
                     role,
                     content,
-                    datetime.utcnow().isoformat(),
+                    datetime.now(timezone.utc).isoformat(),
                 ),
             )
             connection.commit()
