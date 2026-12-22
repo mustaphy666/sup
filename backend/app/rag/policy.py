@@ -1,4 +1,5 @@
 """Small-corpus BM25 ranking shared by chat and offline evaluation."""
+from dataclasses import dataclass
 import math
 import re
 from collections import Counter
@@ -80,7 +81,8 @@ def lookup(directory, query):
 def explicit_policy(message):
     return bool(re.search(
         r"\b(polic(?:y|ies)|rules?|guarantee\w*|subscriptions?|"
-        r"pricing|fees?|passwords?|human assistance|private information)\b",
+        r"pricing|fees?|passwords?|human assistance|private information|"
+        r"otp|money back|real person|case reference)\b",
         message, re.I
     ))
 
@@ -91,18 +93,40 @@ def policy_question(message):
         and re.search(r"\b(can|should|how|why|does|when|what|will|are)\b", message, re.I))
 
 
-def verified_answer(directory, message, evidence):
+REVIEW_COMMAND = "Request human review"
+OFFER = f'Reply "{REVIEW_COMMAND}" to open a support ticket and share your last question with support.'
+
+
+@dataclass(frozen=True)
+class Decision:
+    reason: str
+    answer: str = REFUSAL
+
+    @property
+    def confidence(self):
+        return "high" if self.reason == "verified" else "low"
+
+
+def assess(directory, message, evidence, *, retrieval_failed=False):
     """Only render complete current paragraphs retrieved for this turn."""
+    if retrieval_failed:
+        return Decision("lookup_error")
     try:
-        current = lookup(directory, message)["results"]
+        passages, _ = corpus(directory)
+        if not passages:
+            return Decision("empty_corpus")
+        current = [{"source": key, "content": passages[key]}
+                   for key in build_ranker(passages)(message)[:3]]
     except (OSError, UnicodeError):
-        return REFUSAL
-    if not current or current[0] not in evidence:
-        return REFUSAL
+        return Decision("lookup_error")
+    if not current:
+        return Decision("no_match")
+    if current[0] not in evidence:
+        return Decision("unverified_source")
     # Require all substantive terms across the passages being quoted.
     remaining = set(terms(message))
     if len(remaining) < 2:
-        return REFUSAL
+        return Decision("vague_query")
     excerpts = []
     for match in current:
         if match not in evidence:
@@ -112,5 +136,9 @@ def verified_answer(directory, message, evidence):
             excerpts.append(f'{match["content"]} [{match["source"]}]')
             remaining -= covered
         if not remaining:
-            return "\n\n".join(excerpts)
-    return REFUSAL
+            return Decision("verified", "\n\n".join(excerpts))
+    return Decision("partial_evidence")
+
+
+def verified_answer(directory, message, evidence):
+    return assess(directory, message, evidence).answer

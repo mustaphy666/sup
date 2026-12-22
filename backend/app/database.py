@@ -297,3 +297,37 @@ def get_user_by_id(user_id):
 
     finally:
         conn.close()
+
+
+def confirm_policy_review(customer_id, conversation_id, command):
+    """Consume the latest offer and save its receipt in one SQLite transaction."""
+    with closing(get_connection()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        rows = conn.execute(
+            """SELECT id, role, content, review_for FROM conversations
+               WHERE customer_id = ? AND conversation_id = ?
+               ORDER BY id DESC LIMIT 2""",
+            (customer_id, conversation_id),
+        ).fetchall()
+        if (len(rows) != 2 or rows[0]["role"] != "assistant"
+                or rows[0]["review_for"] != rows[1]["id"]
+                or rows[1]["role"] != "user"):
+            return None
+
+        ticket_id = f"TICKET-{str(uuid.uuid4()).upper()}"
+        now = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """INSERT INTO support_tickets
+               (ticket_id, customer_id, issue, status, created_at)
+               VALUES (?, ?, ?, 'open', ?)""",
+            (ticket_id, customer_id, rows[1]["content"], now),
+        )
+        receipt = f"Your question was sent for human review. Ticket {ticket_id} (open)."
+        conn.executemany(
+            """INSERT INTO conversations
+               (conversation_id, customer_id, role, content, created_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            [(conversation_id, customer_id, role, text, now)
+             for role, text in (("user", command), ("assistant", receipt))],
+        )
+        return receipt

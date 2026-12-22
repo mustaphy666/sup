@@ -12,7 +12,8 @@ from fastapi.responses import JSONResponse
 from app.auth.dependencies import get_current_user
 from app.services.llm_service import llm_service
 from memory.conversation_memory import conversation_memory
-from app.database import init_database
+from app.database import init_database, confirm_policy_review
+from app.rag.policy import OFFER, REVIEW_COMMAND
 from app.auth.routes import router as auth_router
 import time
 from collections import defaultdict, deque
@@ -137,6 +138,7 @@ class ChatResponse(BaseModel):
     conversation_id: str
     response: str
     actions: list[str] = Field(default_factory=list)
+    review_offered: bool = False
 
 
 # ============================================================
@@ -167,6 +169,17 @@ async def chat(
     conversation_id = request.conversation_id
     customer_message = request.message
 
+    if customer_message.strip().casefold() == REVIEW_COMMAND.casefold():
+        receipt = confirm_policy_review(customer_id, conversation_id, REVIEW_COMMAND)
+        if not receipt:
+            logger.info("policy_review outcome=no_pending_offer")
+            raise HTTPException(status_code=409, detail="No pending review offer in this chat.")
+        logger.info("policy_review outcome=ticket_created")
+        return ChatResponse(
+            customer_id=customer_id, conversation_id=conversation_id,
+            response=receipt, actions=["Used tool: create_support_ticket"],
+        )
+
     # --------------------------------------------------------
     # GET PREVIOUS CONVERSATION
     # --------------------------------------------------------
@@ -181,7 +194,7 @@ async def chat(
     # SAVE USER MESSAGE
     # --------------------------------------------------------
 
-    conversation_memory.save_message(
+    question_id = conversation_memory.save_message(
         conversation_id=conversation_id,
         customer_id=customer_id,
         role="user",
@@ -203,6 +216,9 @@ async def chat(
     # --------------------------------------------------------
 
     response_text = result["response"]
+    review_offered = result.get("review_offered", False)
+    if review_offered:
+        response_text += "\n\n" + OFFER
     actions = result.get("actions", [])
 
     # --------------------------------------------------------
@@ -214,6 +230,7 @@ async def chat(
         customer_id=customer_id,
         role="assistant",
         content=response_text,
+        review_for=question_id if review_offered else None,
     )
 
     # --------------------------------------------------------
@@ -225,6 +242,7 @@ async def chat(
         conversation_id=conversation_id,
         response=response_text,
         actions=actions,
+        review_offered=review_offered,
     )
 
 @app.get("/auth/me")

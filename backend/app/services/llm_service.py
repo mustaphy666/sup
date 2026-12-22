@@ -2,6 +2,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 import asyncio
+import re
 import os
 
 from dotenv import load_dotenv
@@ -265,6 +266,10 @@ class LLMService:
         actions = []
         evidence = []
         searched = False
+        retrieval_failed = False
+        ticket_created = False
+        review_offered = False
+        ticket_deferred = False
         receipts = []
 
         # -----------------------------------------------------
@@ -305,7 +310,7 @@ IMPORTANT RULES:
 - Base policy-related answers on retrieved knowledge.
 
 5. SUPPORT TICKETS
-- Create a support ticket when the customer's issue needs escalation.
+- Only create a support ticket when the customer explicitly requests it. Never create one merely because evidence is missing.
 - Give the customer the ticket ID returned by the tool.
 
 6. REASONING
@@ -421,11 +426,7 @@ IMPORTANT RULES:
 
                     error_message = str(e).upper()
 
-                    logger.exception(
-                        "Gemini API failure on attempt %s: %s",
-                        attempt + 1,
-                        error_message
-                    )
+                    logger.warning("Provider failure on attempt %d", attempt + 1)
 
                     temporary_errors = [
                         "503",
@@ -454,10 +455,6 @@ IMPORTANT RULES:
                         await asyncio.sleep(wait_time)
 
                     else:
-                        logger.error(
-    "Gemini request failed after retries. Last error: %s",
-    error_message
-)
                         return {
                             "response": (
                                 "SupportFlow is temporarily unable "
@@ -494,7 +491,7 @@ IMPORTANT RULES:
 
             except Exception as e:
 
-                print("FUNCTION CALL PARSING ERROR:", e)
+                logger.warning("Agent tool response could not be parsed")
 
             # ---------------------------------------------
             # NO TOOL CALL = FINAL ANSWER
@@ -504,7 +501,7 @@ IMPORTANT RULES:
 
                 final_text = self.extract_text(response)
 
-                needs_policy = policy.explicit_policy(customer_message) or (
+                needs_policy = ticket_deferred or policy.explicit_policy(customer_message) or (
                     not actions and policy.policy_question(customer_message)
                 )
                 if needs_policy and not searched:
@@ -515,23 +512,28 @@ IMPORTANT RULES:
                         )["results"]
                         actions.append("Used tool: search_knowledge_base")
                     except (OSError, UnicodeError):
-                        evidence = []
+                        retrieval_failed = True
                 if searched or needs_policy:
-                    answer = policy.verified_answer(
-                        knowledge_base.knowledge_path, customer_message, evidence
+                    decision = policy.assess(
+                        knowledge_base.knowledge_path, customer_message, evidence,
+                        retrieval_failed=retrieval_failed,
                     )
-                    final_text = "\n\n".join([*receipts, answer])
+                    unsupported = decision.confidence == "low"
+                    review_offered = unsupported and not ticket_created
+                    logger.log(
+                        logging.WARNING if unsupported else logging.INFO,
+                        "policy_decision confidence=%s reason=%s unsupported_blocked=%d review_offered=%d",
+                        decision.confidence, decision.reason, unsupported, review_offered,
+                    )
+                    final_text = "\n\n".join([*receipts, decision.answer])
 
                 if not final_text:
                     final_text = "I wasn't able to generate a response."
 
-                print("FINAL RESPONSE:")
-                print(final_text)
-
-                return {
-                    "response": final_text,
-                    "actions": actions,
-                }
+                result = {"response": final_text, "actions": actions}
+                if review_offered:
+                    result["review_offered"] = True
+                return result
 
             # ---------------------------------------------
             # SAVE MODEL TOOL-CALL MESSAGE
@@ -551,30 +553,33 @@ IMPORTANT RULES:
                     function_call.args or {}
                 )
 
-                print("\nAI TOOL CALL:")
-                print("Function:", function_name)
-                print("Arguments:", function_args)
-
                 actions.append(
                     f"Used tool: {function_name}"
                 )
 
                 try:
 
-                    tool_result = self.execute_tool(
-                        function_name,
-                        function_args,
-                        customer_id,
+                    # Policy uncertainty alone must never authorize a ticket.
+                    policy_turn = searched or policy.policy_question(customer_message) or any(
+                        call.name == "search_knowledge_base" for call in function_calls
                     )
+                    if (function_name == "create_support_ticket" and policy_turn
+                            and function_args.get("customer_id") in (None, customer_id)
+                            and not re.match(
+                                r"^\s*(?:please\s+)?(?:open|create|raise|submit|file)\s+"
+                                r"(?:(?:a|an|new|support)\s+)*ticket\b", customer_message, re.I
+                            )):
+                        ticket_deferred = True
+                        actions[-1] = "Deferred ticket pending confirmation"
+                        tool_result = {"success": False, "error": "Ticket confirmation required."}
+                    else:
+                        tool_result = self.execute_tool(
+                            function_name, function_args, customer_id,
+                        )
 
                 except Exception:
 
-                    import logging
-
-                    logging.exception(
-                        "Tool execution failed: %s",
-                        function_name,
-                    )
+                    logger.warning("Agent tool execution failed")
 
                     tool_result = {
                         "success": False,
@@ -586,18 +591,20 @@ IMPORTANT RULES:
                     result = tool_result.get("results")
                     if tool_result.get("success") and isinstance(result, dict) and result.get("success"):
                         evidence.extend(result.get("results", []))
+                    else:
+                        retrieval_failed = True
+                        logger.warning("policy_lookup outcome=failed")
                 elif function_name in ("request_refund", "create_support_ticket"):
                     kind = "refund" if function_name == "request_refund" else "ticket"
                     if tool_result.get("success"):
+                        ticket_created |= kind == "ticket"
                         record = tool_result[kind]
                         receipts.append(
                             f"{kind.title()} {record[kind + '_id']} ({record['status']})"
                         )
-                    else:
+                    elif tool_result.get("error") != "Ticket confirmation required.":
                         receipts.append(f"The {kind} request was unsuccessful.")
 
-                print("\nTOOL RESULT:")
-                print(tool_result)
 
                 # -----------------------------------------
                 # RETURN TOOL RESULT TO GEMINI

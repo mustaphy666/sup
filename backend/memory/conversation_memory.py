@@ -48,6 +48,11 @@ class ConversationMemory:
                 )
                 """
             )
+            # Serialize schema upgrades across workers with existing conversation stores.
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(conversations)")}
+            if "review_for" not in columns:
+                connection.execute("ALTER TABLE conversations ADD COLUMN review_for INTEGER")
             connection.commit()
         finally:
             connection.close()
@@ -92,6 +97,7 @@ class ConversationMemory:
         customer_id: str,
         role: str,
         content: str,
+        review_for=None,
     ):
         if not self.conversation_belongs_to_customer(
             conversation_id,
@@ -111,9 +117,9 @@ class ConversationMemory:
                     customer_id,
                     role,
                     content,
-                    created_at
+                    created_at, review_for
                 )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
                     conversation_id,
@@ -121,9 +127,11 @@ class ConversationMemory:
                     role,
                     content,
                     datetime.now(timezone.utc).isoformat(),
+                    review_for,
                 ),
             )
             connection.commit()
+            return cursor.lastrowid
         finally:
             connection.close()
 

@@ -612,3 +612,34 @@ complete labeled paragraph retrieved in the top three. For example
 ```json
 {"pending":{"source":"refund_policy:4","quote":"Refund requests normally remain pending until they are reviewed and processed."}}
 ```
+
+### Policy evaluation and human review
+
+The same evaluation command also reports a separate challenge set of 20
+answerable questions and 10 unsupported queries. Together with the original
+12 this gives 42 offline cases. Inspect `challenge.missed_citations` and
+`challenge.unsupported_accepted` before interpreting averages. The challenge
+includes conversational paraphrases that lexical matching can miss.
+`--quotes` accepts case IDs from either set.
+
+Confidence is a rule-based evidence check. High requires a current top
+source, exact passages and full coverage of at least two substantive terms.
+Low blocks the generated policy answer. This is a heuristic with no calibrated
+probability. The service offers a ticket unless one was already created.
+
+When `POST /chat` returns `review_offered: true`, send `Request human review`
+as the next message with the same authentication and conversation ID.
+Confirmation shares the preceding question as the ticket issue. It creates
+an open SQLite support ticket and records the receipt in one transaction.
+A stale, missing, duplicate or wrong-owner confirmation returns HTTP 409.
+The handoff uses the existing ticket store and sends no external notification.
+Startup adds a nullable `review_for` column to existing conversations.
+
+Filter application logs for `policy_decision`. Count decisions by `reason`
+to separate lookup errors, empty corpora, missing matches, unverified sources,
+vague queries and partial evidence. Divide `unsupported_blocked=1` events by
+total decisions for the refusal rate. This counts interventions, not proven
+hallucinations. `policy_lookup outcome=failed` records individual failed tool
+calls. `policy_review outcome=ticket_created` records confirmations. These
+events exclude customer IDs, question text and tool payloads. Log retention
+and alerting depend on the deployment.
