@@ -412,7 +412,7 @@ Run:
 python -c "from app.database import init_database; init_database(); print('Database initialized successfully')"
 ```
 
-### Live indexing and search
+### Optional vector indexing and search
 
 Both commands below call Gemini for embeddings and may incur charges.
 Run them manually only when setting up or checking the live knowledge base.
@@ -584,21 +584,31 @@ The AI is instructed not to invent transaction or refund information.
 ### Offline retrieval evaluation
 
 From `backend`, run `python evaluate_retrieval.py` for a JSON report.
-This standard-library BM25 baseline ranks paragraphs from the checked-in
-policies. It makes zero provider calls and incurs no API charges. Production
-uses whole documents and Gemini embeddings, so the scores and ranking times
-apply only to this local baseline.
+Chat policy lookup and evaluation share a local BM25 paragraph ranker.
+It normalizes common word forms and removes duplicate documents. The
+optional Gemini/Qdrant whole-document search remains available separately.
+Policy lookup needs no embedding calls. Normal chat still uses Gemini for
+tool selection and may incur charges.
 
-Ten manually labeled questions use IDs of the form `filename_stem:paragraph`
-(numbered from 1 after the heading). Review labels whenever policies change.
-Identical documents count once. Precision divides unique relevant hits by K,
-recall divides by all labeled passages, and reciprocal rank uses the first
-relevant hit or zero. Scores average questions equally. Tests guard the
-initial top-one precision and top-three recall. Two unanswered queries are
-reported separately to reveal misleading matches.
+After policy search, the backend replaces model prose with complete excerpts
+and source IDs checked against current files and the original question.
+It declines if the top match is missing, the query is too vague or important
+terms are missing. Recognized policy questions can trigger local lookup if
+the model skipped it. In mixed turns the policy response retains ticket and
+refund creation receipts. Other account lookup details may require a separate
+question. Intent detection and lexical coverage are heuristics. Paraphrases
+may be refused, and matching terms alone cannot prove semantic correctness.
 
-To check saved evidence, pass `--quotes quotes.json` with entries like
-`{"ticket":{"source":"account_policy:5","quote":"unique ticket ID"}}`.
-A match requires an exact nonempty substring in a labeled top-three passage.
-This checks citations only. It cannot establish that an answer is true.
-Scripted agent tests separately check customer isolation after retrieval.
+Ten manually labeled development questions use IDs of the form
+`filename_stem:paragraph`, numbered from 1 after the heading. Review labels
+when policies change. Precision divides distinct hits by K, recall divides by
+all relevant passages, and reciprocal rank uses the first hit or zero. Scores
+average questions equally. Two unanswerable probes check refusal separately.
+These small development results cannot estimate live answer accuracy.
+
+Pass `--quotes quotes.json` to check saved citations. Each quote must be a
+complete labeled paragraph retrieved in the top three. For example
+
+```json
+{"pending":{"source":"refund_policy:4","quote":"Refund requests normally remain pending until they are reviewed and processed."}}
+```

@@ -23,14 +23,16 @@ def test_duplicate_documents_and_ties(tmp_path):
 
 def test_saved_quotes_require_relevant_retrieved_evidence():
     result = evaluate({
-        "ticket": {"source": "account_policy:5", "quote": "unique ticket ID"},
+        "ticket": {"source": "account_policy:5", "quote": "Support tickets are assigned a unique ticket ID and initially have an open status."},
         "pending": {"source": "refund_policy:4", "quote": "instantly approved"},
-        "privacy": {"source": "account_policy:5", "quote": "unique ticket ID"},
+        "privacy": {"source": "account_policy:5", "quote": "Support tickets are assigned a unique ticket ID and initially have an open status."},
         "credentials": {"source": "account_policy:6", "quote": ""},
     })
     assert result["exact_quote_checks"] == {
         "ticket": True, "pending": False, "privacy": False, "credentials": False,
     }
+    partial = evaluate({"ticket": {"source": "account_policy:5", "quote": "unique ticket ID"}})
+    assert not partial["exact_quote_checks"]["ticket"]
     with pytest.raises(ValueError):
         evaluate({"unknown": {}})
 
@@ -38,5 +40,7 @@ def test_saved_quotes_require_relevant_retrieved_evidence():
 def test_policy_retrieval_baseline():
     result = evaluate()
     assert result["macro"]["recall@3"] == 1
-    assert result["macro"]["precision@1"] >= .8
-    assert len(result["unanswerable_candidates"]) == 2
+    assert result["macro"]["precision@1"] == 1
+    assert result["answerable_with_evidence"] == 10
+    assert result["unanswerable_refused"] == 2
+    assert not any(result["unanswerable_candidates"].values())
