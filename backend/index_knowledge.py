@@ -1,13 +1,14 @@
-from app.rag.knowledge_base import knowledge_base
+"""Manually index policy documents using the configured Gemini account."""
 
 
-result = knowledge_base.load_documents()
+def main():
+    from app.rag.knowledge_base import knowledge_base
 
-print()
-print("=" * 60)
-print("SUPPORTFLOW KNOWLEDGE BASE")
-print("=" * 60)
-print()
-print(result)
-print()
-print("Knowledge base indexing complete.")
+    result = knowledge_base.load_documents()
+    print("SUPPORTFLOW KNOWLEDGE BASE")
+    print(result)
+    print("Knowledge base indexing complete.")
+
+
+if __name__ == "__main__":
+    main()

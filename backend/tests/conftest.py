@@ -12,15 +12,23 @@ def application(tmp_path_factory):
         patch.setenv("DATABASE_PATH", str(tmp_path_factory.mktemp("bootstrap") / "test.db"))
         patch.setenv("SECRET_KEY", "offline-test-secret-not-for-production-123456")
         patch.setenv("GEMINI_API_KEY", "offline-test-key")
+
         def forbidden(*args, **kwargs):
             raise AssertionError("External network/API access is forbidden in tests")
+
+        def offline_gemini(**kwargs):
+            client = Mock()
+            client.models.embed_content = Mock(side_effect=forbidden)
+            client.models.generate_content = Mock(side_effect=forbidden)
+            client.aio.models.generate_content = AsyncMock(side_effect=forbidden)
+            return client
+
         patch.setattr(socket.socket, "connect", forbidden)
         patch.setattr(socket.socket, "connect_ex", forbidden)
         from google import genai
         import qdrant_client
-        patch.setattr(genai, "Client", Mock(side_effect=lambda **kw: Mock(
-            models=Mock(embed_content=Mock(side_effect=forbidden),
-                        generate_content=Mock(side_effect=forbidden)))))
+
+        patch.setattr(genai, "Client", offline_gemini)
         qdrant = Mock()
         qdrant.get_collections.return_value.collections = []
         qdrant.query_points.side_effect = forbidden

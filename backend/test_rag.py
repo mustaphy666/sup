@@ -1,19 +1,16 @@
-from app.rag.knowledge_base import knowledge_base
+"""Manual live search. Run tests/test_retrieval.py with pytest for offline checks."""
 
 
-query = "What happens when I request a refund?"
+def main():
+    from app.rag.knowledge_base import knowledge_base
 
-result = knowledge_base.search(query)
+    result = knowledge_base.search("What happens when I request a refund?")
+    print("RAG SEARCH RESULTS")
+    for item in result["results"]:
+        print("SOURCE:", item["source"])
+        print("SCORE:", item["score"])
+        print(item["content"])
 
-print()
-print("=" * 60)
-print("RAG SEARCH RESULTS")
-print("=" * 60)
 
-for item in result["results"]:
-
-    print()
-    print("SOURCE:", item["source"])
-    print("SCORE:", item["score"])
-    print()
-    print(item["content"])
+if __name__ == "__main__":
+    main()

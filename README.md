@@ -1,5 +1,7 @@
 # SupportFlow AI
 
+[![Backend offline tests](https://github.com/mustaphy666/sup/actions/workflows/backend-ci.yml/badge.svg?branch=upgrade%2Fsecurity-foundation)](https://github.com/mustaphy666/sup/actions/workflows/backend-ci.yml?query=branch%3Aupgrade%2Fsecurity-foundation)
+
 ### Agentic Customer Support System powered by Gemini
 
 SupportFlow AI is an end-to-end AI customer support platform that combines **LLM reasoning, function calling, RAG, conversation memory, and backend actions**.
@@ -67,13 +69,9 @@ SupportFlow AI includes a local knowledge base powered by:
 - Qdrant
 - Semantic search
 
-Current knowledge includes:
-
-- Refund policies
-- Subscription policies
-- Account policies
-
-The agent can retrieve relevant policy information before responding.
+The bundled documents cover refunds and account security. The file
+`subscription_policy.txt` currently duplicates `refund_policy.txt`. Replace it
+with an approved subscription policy before relying on subscription answers.
 
 ### 🧠 Conversation Memory
 
@@ -301,17 +299,15 @@ supportflow-ai/
 │   │   │   ├── __init__.py
 │   │   │   └── llm_service.py
 │   │   │
-│   │   ├── tools/
-│   │   │   ├── __init__.py
-│   │   │   └── support_tools.py
-│   │   │
-│   │   ├── rag/
-│   │   │   ├── __init__.py
-│   │   │   └── knowledge_base.py
-│   │   │
-│   │   └── memory/
+│   │   └── rag/
 │   │       ├── __init__.py
-│   │       └── conversation_memory.py
+│   │       └── knowledge_base.py
+│   ├── memory/
+│   │   └── conversation_memory.py
+│   ├── tools/
+│   │   └── support_tools.py
+│   ├── tests/
+│   │   └── ...
 │   │
 │   ├── data/
 │   │   └── knowledge/
@@ -321,6 +317,7 @@ supportflow-ai/
 │   │
 │   ├── index_knowledge.py
 │   ├── test_rag.py
+│   ├── requirements-test.txt
 │   ├── requirements.txt
 │   └── .env
 │
@@ -342,7 +339,7 @@ supportflow-ai/
 ### 1. Clone the repository
 
 ```bash
-git clone <YOUR_REPOSITORY_URL>
+git clone --branch upgrade/security-foundation https://github.com/mustaphy666/sup.git supportflow-ai
 cd supportflow-ai
 ```
 
@@ -372,6 +369,23 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
+### Offline tests and coverage
+
+From the `backend` directory, use Python 3.12 to reproduce GitHub Actions.
+The tests supply their own credentials and use temporary SQLite databases.
+They need no `.env` file, running server or paid API calls.
+
+```bash
+python -m pip install -r requirements-test.txt
+python -m coverage run --branch --source=app,memory,tools -m pytest
+python -m coverage report --show-missing
+```
+
+For retrieval alone, run `python -m pytest tests/test_retrieval.py`.
+These tests use synthetic documents, fixed embeddings and in-memory Qdrant.
+They verify ranking, sources and the evidence passed back to the agent.
+Live Gemini answer quality and the accuracy of policy text require separate evaluation.
+
 ### Environment Variables
 
 Create:
@@ -384,8 +398,10 @@ Add:
 
 ```text
 GEMINI_API_KEY=your_gemini_api_key_here
+SECRET_KEY=
 ```
 
+Generate a fresh `SECRET_KEY` with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 Never commit the `.env` file to GitHub.
 
 ### Initialize the Database
@@ -396,15 +412,16 @@ Run:
 python -c "from app.database import init_database; init_database(); print('Database initialized successfully')"
 ```
 
-### Index the Knowledge Base
+### Live indexing and search
 
-Run:
+Both commands below call Gemini for embeddings and may incur charges.
+Run them manually only when setting up or checking the live knowledge base.
 
 ```bash
 python index_knowledge.py
 ```
 
-Test retrieval:
+Search the local index with a live query embedding.
 
 ```bash
 python test_rag.py
