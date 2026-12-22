@@ -24,3 +24,5 @@ jobs:
         run: python -m coverage run --branch --source=app,memory,tools -m pytest
       - name: Report backend coverage
         run: python -m coverage report --show-missing
+      - name: Report offline BM25 baseline
+        run: python evaluate_retrieval.py

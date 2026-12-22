@@ -580,3 +580,25 @@ The system also includes protections such as:
 - Persistent conversation history
 
 The AI is instructed not to invent transaction or refund information.
+
+### Offline retrieval evaluation
+
+From `backend`, run `python evaluate_retrieval.py` for a JSON report.
+This standard-library BM25 baseline ranks paragraphs from the checked-in
+policies. It makes zero provider calls and incurs no API charges. Production
+uses whole documents and Gemini embeddings, so the scores and ranking times
+apply only to this local baseline.
+
+Ten manually labeled questions use IDs of the form `filename_stem:paragraph`
+(numbered from 1 after the heading). Review labels whenever policies change.
+Identical documents count once. Precision divides unique relevant hits by K,
+recall divides by all labeled passages, and reciprocal rank uses the first
+relevant hit or zero. Scores average questions equally. Tests guard the
+initial top-one precision and top-three recall. Two unanswered queries are
+reported separately to reveal misleading matches.
+
+To check saved evidence, pass `--quotes quotes.json` with entries like
+`{"ticket":{"source":"account_policy:5","quote":"unique ticket ID"}}`.
+A match requires an exact nonempty substring in a labeled top-three passage.
+This checks citations only. It cannot establish that an answer is true.
+Scripted agent tests separately check customer isolation after retrieval.
