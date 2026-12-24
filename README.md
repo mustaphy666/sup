@@ -495,6 +495,10 @@ http://localhost:3000
 | GET    | `/customers/{id}`             | Retrieve customer information   |
 | GET    | `/customers/{id}/refunds`     | Retrieve refund requests        |
 | GET    | `/customers/{id}/tickets`     | Retrieve support tickets        |
+| POST   | `/auth/staff/login`           | Staff sign-in                   |
+| GET    | `/staff/queue`                | Refunds and tickets for staff   |
+| POST   | `/staff/refunds/{id}/decision` | Approve or reject a refund     |
+| POST   | `/staff/tickets/{id}/decision` | Resolve a ticket               |
 
 ---
 
@@ -604,6 +608,15 @@ python evaluate_live.py --transfers
 ```
 
 Results are saved to `live_results.json`. Do not tune wording rules on its questions.
+
+### Staff page
+
+Set `STAFF_EMAIL` and `STAFF_PASSWORD` (12 or more characters) in `backend/.env`,
+restart the backend and open `/staff`. Staff approve or reject refunds and resolve
+tickets. Every decision is final and needs a note, which the customer sees. The
+staff email and time are stored with it. Approval does not move real money.
+
+There is one shared staff account. A real deployment needs separate accounts.
 
 ### Money actions need the customer's confirmation
 

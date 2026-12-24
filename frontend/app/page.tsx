@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 type Message = {
   role: "user" | "assistant";
@@ -33,6 +34,7 @@ type Refund = {
   reason: string;
   status: string;
   created_at: string;
+  staff_note?: string | null;
 };
 
 type Ticket = {
@@ -40,11 +42,30 @@ type Ticket = {
   issue: string;
   status: string;
   created_at: string;
+  staff_note?: string | null;
 };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ||"http://127.0.0.1:8000";
 
+function nameSources(text: string) {
+  // Staff and tests use the passage IDs. Customers only need the policy's name.
+  return text.replace(/ ?\[([a-z]+)_policy:\d+\]/g, (_, name: string) =>
+    ` (${name.charAt(0).toUpperCase()}${name.slice(1)} policy)`
+  );
+}
+
+function RefreshOnReturn({ onReturn }: { onReturn: () => void }) {
+  // Pick up staff decisions when the customer comes back to this tab.
+  useEffect(() => {
+    window.addEventListener("focus", onReturn);
+    return () => window.removeEventListener("focus", onReturn);
+  }, [onReturn]);
+
+  return null;
+}
+
 export default function Home() {
+  const router = useRouter();
   const [customerId, setCustomerId] = useState("");
   const [token, setToken] = useState("");
 
@@ -52,6 +73,13 @@ export default function Home() {
   const [input, setInput] = useState("");
 
   const [loading, setLoading] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const lastQuestion = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // Keep the latest question at the top, so its answer reads from the start.
+    lastQuestion.current?.scrollIntoView({ block: "start" });
+  }, [messages, loading]);
 
   const [conversationId, setConversationId] = useState("");
 
@@ -73,16 +101,12 @@ export default function Home() {
   const [lastActions, setLastActions] =
     useState<string[]>([]);
 
-  useEffect(() => {
-    initialize();
-  }, []);
-
   async function initialize() {
   try {
     const savedToken = localStorage.getItem("supportflow_token");
 
     if (!savedToken) {
-      window.location.href = "/login";
+      router.push("/login");
       return;
     }
     setToken(savedToken);
@@ -94,7 +118,7 @@ export default function Home() {
 
     if (!userResponse.ok) {
       localStorage.removeItem("supportflow_token");
-      window.location.href = "/login";
+      router.push("/login");
       return;
     }
 
@@ -132,6 +156,13 @@ export default function Home() {
     console.error("Initialization failed:", error);
   }
 }
+
+  useEffect(() => {
+    const timer = setTimeout(initialize, 0);
+    return () => clearTimeout(timer);
+    // Runs once: it loads the signed-in customer when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function loadConversation(id: string,
     customer: string,
@@ -357,16 +388,17 @@ export default function Home() {
   }
   function logout() {
   localStorage.removeItem("supportflow_token");
-  window.location.href = "/login";
+  router.push("/login");
 }
   return (
-    <main className="min-h-screen bg-[#09090b] text-white flex">
+    <main className="h-dvh overflow-hidden bg-[#09090b] text-white flex">
+      <RefreshOnReturn onReturn={refreshCustomerData} />
 
       {/* =====================================================
           LEFT SIDEBAR
       ====================================================== */}
 
-      <aside className="w-64 shrink-0 border-r border-zinc-800 bg-[#0d0d0f] p-5 flex flex-col">
+      <aside className="hidden w-60 shrink-0 flex-col overflow-y-auto border-r border-zinc-800 bg-[#0d0d0f] p-5 lg:flex">
 
         <div>
 
@@ -383,7 +415,7 @@ export default function Home() {
                 SupportFlow
               </h1>
 
-              <p className="text-xs text-zinc-500">
+              <p className="text-sm text-zinc-400">
                 AI Support Agent
               </p>
             </div>
@@ -392,7 +424,7 @@ export default function Home() {
 
           {/* Navigation */}
 
-          <p className="text-[10px] text-zinc-600 uppercase tracking-widest mb-3">
+          <p className="text-xs text-zinc-400 uppercase tracking-widest mb-3">
             Workspace
           </p>
 
@@ -410,11 +442,11 @@ export default function Home() {
 
         <div className="mt-8">
 
-          <p className="text-[10px] text-zinc-600 uppercase tracking-widest mb-3">
+          <p className="text-xs text-zinc-400 uppercase tracking-widest mb-3">
             Agent capabilities
           </p>
 
-          <div className="space-y-2 text-xs text-zinc-500">
+          <div className="space-y-2 text-sm text-zinc-400">
 
             <div className="flex gap-2">
               <span>✦</span>
@@ -443,7 +475,7 @@ export default function Home() {
 
         <div className="mt-auto border-t border-zinc-800 pt-4">
 
-          <p className="text-xs text-zinc-500">
+          <p className="text-sm text-zinc-400">
             Customer
           </p>
 
@@ -451,7 +483,7 @@ export default function Home() {
             {customer?.name || "Loading..."}
           </p>
 
-          <p className="text-xs text-zinc-600">
+          <p className="text-sm text-zinc-400">
             {customerId}
           </p>
 
@@ -470,11 +502,11 @@ export default function Home() {
           CENTER CHAT
       ====================================================== */}
 
-      <section className="flex-1 min-w-0 flex flex-col">
+      <section className="flex-1 min-w-0 min-h-0 flex flex-col">
 
         {/* Header */}
 
-        <header className="h-16 shrink-0 border-b border-zinc-800 px-7 flex items-center justify-between">
+        <header className="h-16 shrink-0 border-b border-zinc-800 px-4 sm:px-7 flex items-center justify-between gap-3">
 
           <div>
 
@@ -482,29 +514,37 @@ export default function Home() {
               Customer Support
             </h2>
 
-            <p className="text-xs text-zinc-500">
-              Autonomous AI support workflow
+            <p className="hidden text-sm text-zinc-400 sm:block">
+              Payments, refunds and transfers
             </p>
 
           </div>
 
-          <button
-            onClick={clearChat}
-            className="text-xs text-zinc-400 hover:text-white border border-zinc-700 rounded-lg px-3 py-2"
-          >
-            Clear conversation
-          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setShowAccount(true)}
+              className="whitespace-nowrap text-sm text-zinc-300 hover:text-white border border-zinc-700 rounded-lg px-3 py-2 lg:hidden"
+            >
+              My account
+            </button>
+            <button
+              onClick={clearChat}
+              className="whitespace-nowrap text-sm text-zinc-300 hover:text-white border border-zinc-700 rounded-lg px-3 py-2"
+            >
+              Clear<span className="hidden sm:inline"> conversation</span>
+            </button>
+          </div>
 
         </header>
 
 
         {/* Chat */}
 
-        <div className="flex-1 overflow-y-auto px-8 py-8">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-6 sm:px-8">
 
           {messages.length === 0 ? (
 
-            <div className="max-w-2xl mx-auto mt-16">
+            <div className="max-w-2xl mx-auto mt-4">
 
               <div className="text-center">
 
@@ -516,11 +556,8 @@ export default function Home() {
                   SupportFlow
                 </h2>
 
-                <p className="text-sm text-zinc-500 leading-6">
-                  An AI support agent that can understand
-                  requests, retrieve company knowledge,
-                  inspect customer data and execute
-                  support actions.
+                <p className="text-sm text-zinc-400 leading-6">
+                  Ask about a failed transfer, a double charge or a refund. You can write in English or Pidgin.
                 </p>
 
               </div>
@@ -528,13 +565,13 @@ export default function Home() {
 
               {/* Suggested prompts */}
 
-              <div className="grid grid-cols-2 gap-3 mt-8">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-8">
 
                 {[
                   "Why was I charged twice?",
-                  "Can I get a refund?",
+                  "My transfer failed but I was debited",
                   "What is my current plan?",
-                  "I need help with my account",
+                  "How long does a reversal take?",
                 ].map((question) => (
 
                   <button
@@ -562,7 +599,12 @@ export default function Home() {
 
                   <div
                     key={index}
-                    className={`flex ${
+                    ref={
+                      index === messages.findLastIndex((m) => m.role === "user")
+                        ? lastQuestion
+                        : null
+                    }
+                    className={`scroll-mt-4 flex ${
                       message.role === "user"
                         ? "justify-end"
                         : "justify-start"
@@ -570,13 +612,15 @@ export default function Home() {
                   >
 
                     <div
-                      className={`max-w-[78%] whitespace-pre-wrap rounded-2xl px-5 py-3 text-sm leading-6 ${
+                      className={`max-w-[88%] sm:max-w-[78%] whitespace-pre-wrap break-words rounded-2xl px-5 py-3 text-[15px] leading-6 ${
                         message.role === "user"
                           ? "bg-white text-black"
                           : "bg-zinc-900 border border-zinc-800 text-zinc-200"
                       }`}
                     >
-                      {message.content}
+                      {message.role === "assistant"
+                        ? nameSources(message.content)
+                        : message.content}
                     </div>
 
                   </div>
@@ -595,7 +639,7 @@ export default function Home() {
 
                     <div className="w-2 h-2 bg-blue-400 rounded-full animate-pulse" />
 
-                    <span className="text-xs text-zinc-400">
+                    <span className="text-sm text-zinc-400">
                       SupportFlow is working...
                     </span>
 
@@ -603,15 +647,15 @@ export default function Home() {
 
                   <div className="space-y-3">
 
-                    <div className="text-xs text-zinc-600">
+                    <div className="text-sm text-zinc-400">
                       Understanding request
                     </div>
 
-                    <div className="text-xs text-zinc-600">
+                    <div className="text-sm text-zinc-400">
                       Selecting appropriate tools
                     </div>
 
-                    <div className="text-xs text-zinc-600">
+                    <div className="text-sm text-zinc-400">
                       Executing support workflow
                     </div>
 
@@ -624,64 +668,12 @@ export default function Home() {
 
               {/* Agent Activity */}
 
-              {lastActions.length > 0 &&
-                !loading && (
-
-                  <div className="border border-zinc-800 bg-[#0d0d0f] rounded-2xl p-5">
-
-                    <div className="flex items-center gap-3 mb-5">
-
-                      <div className="w-8 h-8 rounded-lg bg-green-500/10 border border-green-500/20 flex items-center justify-center">
-                        ✓
-                      </div>
-
-                      <div>
-
-                        <p className="text-sm font-medium">
-                          Agent workflow completed
-                        </p>
-
-                        <p className="text-xs text-zinc-600">
-                          {lastActions.length} actions executed
-                        </p>
-
-                      </div>
-
-                    </div>
-
-
-                    <div className="space-y-4">
-
-                      {lastActions.map(
-                        (action, index) => (
-
-                          <div
-                            key={index}
-                            className="flex items-center gap-3"
-                          >
-
-                            <div className="relative">
-
-                              <div className="w-6 h-6 rounded-full bg-green-500/10 border border-green-500/20 flex items-center justify-center text-[10px] text-green-400">
-                                ✓
-                              </div>
-
-                            </div>
-
-                            <span className="text-xs text-zinc-400">
-                              {formatAction(action)}
-                            </span>
-
-                          </div>
-
-                        )
-                      )}
-
-                    </div>
-
-                  </div>
-
-                )}
+              {lastActions.length > 0 && !loading && (
+                <p className="text-sm text-zinc-400">
+                  <span className="text-green-400">✓</span>{" "}
+                  {lastActions.map(formatAction).join(", ")}
+                </p>
+              )}
 
             </div>
 
@@ -692,7 +684,7 @@ export default function Home() {
 
         {/* Input */}
 
-        <div className="border-t border-zinc-800 p-5">
+        <div className="shrink-0 border-t border-zinc-800 p-3 sm:p-5">
 
           <div className="max-w-3xl mx-auto">
 
@@ -730,7 +722,7 @@ export default function Home() {
                 }}
                 placeholder="Ask SupportFlow..."
                 rows={1}
-                className="flex-1 bg-transparent outline-none resize-none px-3 py-3 text-sm placeholder:text-zinc-600"
+                className="flex-1 bg-transparent outline-none resize-none px-3 py-3 text-sm placeholder:text-zinc-500"
               />
 
               <button
@@ -745,7 +737,7 @@ export default function Home() {
 
             </div>
 
-            <p className="text-center text-[10px] text-zinc-700 mt-2">
+            <p className="text-center text-xs text-zinc-400 mt-2">
               AI-generated responses may require verification.
             </p>
 
@@ -760,7 +752,27 @@ export default function Home() {
           RIGHT CUSTOMER PANEL
       ====================================================== */}
 
-      <aside className="w-80 shrink-0 border-l border-zinc-800 bg-[#0d0d0f] p-5 overflow-y-auto">
+      <aside
+        className={`${
+          showAccount ? "fixed inset-0 z-10 w-full" : "hidden"
+        } shrink-0 overflow-y-auto border-l border-zinc-800 bg-[#0d0d0f] p-5 lg:static lg:block lg:w-80`}
+      >
+
+        <div className="mb-5 flex justify-between lg:hidden">
+          <button
+            onClick={() => setShowAccount(false)}
+            className="rounded-lg border border-zinc-700 px-3 py-2 text-sm"
+          >
+            Back to chat
+          </button>
+          <button
+            onClick={logout}
+            className="rounded-lg border border-zinc-700 px-3 py-2 text-sm"
+          >
+            Logout
+          </button>
+        </div>
+
 
         {/* Customer header */}
 
@@ -768,7 +780,7 @@ export default function Home() {
 
           <div>
 
-            <p className="text-[10px] text-zinc-600 uppercase tracking-widest">
+            <p className="text-xs text-zinc-400 uppercase tracking-widest">
               Customer
             </p>
 
@@ -778,7 +790,7 @@ export default function Home() {
 
           </div>
 
-          <span className="text-[10px] text-green-400 bg-green-400/10 border border-green-500/20 px-2 py-1 rounded-full">
+          <span className="text-xs text-green-400 bg-green-400/10 border border-green-500/20 px-2 py-1 rounded-full">
             {customer?.status || "Loading"}
           </span>
 
@@ -801,7 +813,7 @@ export default function Home() {
                 {customer?.name || "Loading..."}
               </p>
 
-              <p className="text-xs text-zinc-600">
+              <p className="text-sm text-zinc-400">
                 {customer?.email || "..."}
               </p>
 
@@ -812,11 +824,11 @@ export default function Home() {
 
           <div className="border-t border-zinc-800 mt-4 pt-4 flex justify-between">
 
-            <span className="text-xs text-zinc-600">
+            <span className="text-sm text-zinc-400">
               Subscription
             </span>
 
-            <span className="text-xs font-medium">
+            <span className="text-sm font-medium">
               {customer?.plan || "..."}
             </span>
 
@@ -831,16 +843,21 @@ export default function Home() {
 
           <div className="flex justify-between items-center mb-3">
 
-            <h3 className="text-xs font-medium">
-              Transactions
+            <h3 className="text-sm font-medium">
+              Payments on record
             </h3>
 
-            <span className="text-[10px] text-zinc-600">
+            <span className="text-xs text-zinc-400">
               {transactions.length}
             </span>
 
           </div>
 
+
+          <p className="mb-3 text-sm leading-5 text-zinc-400">
+            Demo account with sample payments, as if copied from the
+            company&apos;s own records.
+          </p>
 
           <div className="space-y-2">
 
@@ -854,28 +871,28 @@ export default function Home() {
 
                   <div className="flex justify-between mb-1">
 
-                    <span className="text-[10px] text-zinc-600">
+                    <span className="text-xs text-zinc-400">
                       {transaction.transaction_id}
                     </span>
 
-                    <span className="text-xs font-medium">
+                    <span className="text-sm font-medium">
                       {transaction.currency}
                       {transaction.amount.toLocaleString("en-NG", { minimumFractionDigits: 2 })}
                     </span>
 
                   </div>
 
-                  <p className="text-xs text-zinc-400">
+                  <p className="text-sm text-zinc-400">
                     {transaction.description}
                   </p>
 
                   <div className="flex justify-between mt-2">
 
-                    <span className="text-[10px] text-zinc-700">
+                    <span className="text-xs text-zinc-400">
                       {transaction.date}
                     </span>
 
-                    <span className={`text-[10px] ${
+                    <span className={`text-xs ${
                       transaction.reversed || transaction.status === "completed"
                         ? "text-green-500"
                         : transaction.status === "failed"
@@ -903,11 +920,11 @@ export default function Home() {
 
           <div className="flex items-center justify-between mb-3">
 
-            <h3 className="text-xs font-medium">
+            <h3 className="text-sm font-medium">
               Refund Requests
             </h3>
 
-            <span className="text-[10px] text-zinc-600">
+            <span className="text-xs text-zinc-400">
               {refunds.length}
             </span>
 
@@ -918,7 +935,7 @@ export default function Home() {
 
             <div className="border border-dashed border-zinc-800 rounded-xl p-4 text-center">
 
-              <p className="text-[10px] text-zinc-700">
+              <p className="text-xs text-zinc-400">
                 No refund requests
               </p>
 
@@ -937,24 +954,36 @@ export default function Home() {
 
                   <div className="flex justify-between">
 
-                    <span className="text-[10px] text-zinc-500">
+                    <span className="text-xs text-zinc-400">
                       {refund.refund_id}
                     </span>
 
-                    <span className="text-[10px] text-yellow-400">
+                    <span className={`text-xs ${
+                      refund.status === "approved"
+                        ? "text-green-400"
+                        : refund.status === "rejected"
+                          ? "text-red-400"
+                          : "text-yellow-400"
+                    }`}>
                       {refund.status}
                     </span>
 
                   </div>
 
-                  <p className="text-xs mt-2">
+                  <p className="text-sm mt-2">
                     {refund.currency}
                     {refund.amount.toLocaleString("en-NG", { minimumFractionDigits: 2 })}
                   </p>
 
-                  <p className="text-[10px] text-zinc-600 mt-1">
+                  <p className="text-xs text-zinc-400 mt-1">
                     {refund.transaction_id}
                   </p>
+
+                  {refund.staff_note && (
+                    <p className="text-sm text-zinc-300 mt-2">
+                      Our team: {refund.staff_note}
+                    </p>
+                  )}
 
                 </div>
 
@@ -973,11 +1002,11 @@ export default function Home() {
 
           <div className="flex items-center justify-between mb-3">
 
-            <h3 className="text-xs font-medium">
+            <h3 className="text-sm font-medium">
               Support Tickets
             </h3>
 
-            <span className="text-[10px] text-zinc-600">
+            <span className="text-xs text-zinc-400">
               {tickets.length}
             </span>
 
@@ -988,7 +1017,7 @@ export default function Home() {
 
             <div className="border border-dashed border-zinc-800 rounded-xl p-4 text-center">
 
-              <p className="text-[10px] text-zinc-700">
+              <p className="text-xs text-zinc-400">
                 No support tickets
               </p>
 
@@ -1007,21 +1036,27 @@ export default function Home() {
 
                   <div className="flex justify-between">
 
-                    <span className="text-[10px] text-zinc-500">
+                    <span className="text-xs text-zinc-400">
                       {ticket.ticket_id}
                     </span>
 
-                    <span className="text-[10px] text-blue-400">
+                    <span className="text-xs text-blue-400">
                       {ticket.status}
                     </span>
 
                   </div>
 
-                  <p className="text-xs text-zinc-400 mt-2">
+                  <p className="text-sm text-zinc-400 mt-2">
                     {ticket.issue}
                   </p>
 
-                  <p className="text-[10px] text-zinc-700 mt-2">
+                  {ticket.staff_note && (
+                    <p className="text-sm text-zinc-300 mt-2">
+                      Our team: {ticket.staff_note}
+                    </p>
+                  )}
+
+                  <p className="text-xs text-zinc-400 mt-2">
                     {formatDate(ticket.created_at)}
                   </p>
 

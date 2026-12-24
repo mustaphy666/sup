@@ -35,7 +35,7 @@ def verify_password(
     )
 
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, token_type: str = "access") -> str:
     """
     Generate a signed JWT access token.
     """
@@ -50,7 +50,7 @@ def create_access_token(user_id: str) -> str:
         "sub": user_id,
         "iat": now,
         "exp": expire,
-        "type": "access",
+        "type": token_type,
     }
 
     token = jwt.encode(
@@ -62,7 +62,7 @@ def create_access_token(user_id: str) -> str:
     return token
 
 
-def decode_access_token(token: str) -> dict:
+def decode_access_token(token: str, token_type: str = "access") -> dict:
     """
     Verify and decode a JWT access token.
     """
@@ -76,7 +76,7 @@ def decode_access_token(token: str) -> dict:
         },
     )
 
-    if payload.get("type") != "access":
+    if payload.get("type") != token_type:
         raise InvalidTokenError("Invalid token type.")
 
     return payload

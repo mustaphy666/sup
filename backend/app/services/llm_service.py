@@ -55,7 +55,11 @@ def account_fact(name, args, result):
         return "Your transactions:\n" + "\n".join(lines) if lines else "You have no transactions."
     for kind in ("refund", "ticket"):
         if name == f"get_customer_{kind}s":
-            lines = [f"- {r[kind + '_id']} ({r['status']})" for r in result[kind + "s"]]
+            lines = [
+                f"- {r[kind + '_id']}" + (f" for {r['transaction_id']}" if kind == "refund" else "")
+                + f" ({r['status']})" + (f". Note from our team: {r['staff_note']}" if r.get("staff_note") else "")
+                for r in result[kind + "s"]
+            ]
             return f"Your {kind}s:\n" + "\n".join(lines) if lines else f"You have no {kind}s."
     return ""
 

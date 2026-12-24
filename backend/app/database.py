@@ -65,6 +65,13 @@ def init_database():
         )
     """)
 
+    # Staff decisions were added later, so older databases need the columns.
+    for table in ("refunds", "support_tickets"):
+        existing = {row["name"] for row in cursor.execute(f"PRAGMA table_info({table})")}
+        for column in ("staff_note", "decided_by", "decided_at"):
+            if column not in existing:
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+
     conn.commit()
     conn.close()
 
@@ -90,7 +97,8 @@ def create_refund(
         if duplicate_ids:
             marks = ",".join("?" * len(duplicate_ids))
             refunded = conn.execute(
-                f"SELECT COUNT(*) FROM refunds WHERE customer_id = ? AND transaction_id IN ({marks})",
+                f"SELECT COUNT(*) FROM refunds WHERE customer_id = ? "
+                f"AND status != 'rejected' AND transaction_id IN ({marks})",
                 (customer_id, *duplicate_ids),
             ).fetchone()[0]
             if refunded >= len(duplicate_ids):
@@ -134,6 +142,7 @@ def create_refund(
             "reason": reason,
             "status": "pending",
             "created_at": created_at,
+            "staff_note": None,
         }
 
     except sqlite3.IntegrityError:
@@ -161,7 +170,8 @@ def get_refunds(customer_id):
             currency,
             reason,
             status,
-            created_at
+            created_at,
+            staff_note
         FROM refunds
         WHERE customer_id = ?
         ORDER BY id DESC
@@ -172,6 +182,45 @@ def get_refunds(customer_id):
     conn.close()
 
     return [dict(row) for row in rows]
+
+
+def refund_active(customer_id, transaction_id):
+    """True when a refund request exists that staff have not rejected."""
+    with closing(get_connection()) as conn:
+        return conn.execute(
+            """SELECT 1 FROM refunds WHERE customer_id = ? AND transaction_id = ?
+               AND status != 'rejected' LIMIT 1""",
+            (customer_id, transaction_id),
+        ).fetchone() is not None
+
+
+def staff_queue():
+    """Every refund and ticket, newest first, for the staff page."""
+    with closing(get_connection()) as conn:
+        return {
+            "refunds": [dict(row) for row in conn.execute("SELECT * FROM refunds ORDER BY id DESC")],
+            "tickets": [dict(row) for row in conn.execute("SELECT * FROM support_tickets ORDER BY id DESC")],
+        }
+
+
+def decide(kind, record_id, status, note, staff):
+    """Record one final staff decision. Returns False if it was already decided."""
+    table, key, waiting = {
+        "refund": ("refunds", "refund_id", "pending"),
+        "ticket": ("support_tickets", "ticket_id", "open"),
+    }[kind]
+    with closing(get_connection()) as conn, conn:
+        # The status check is part of the update, so two agents cannot both decide.
+        changed = conn.execute(
+            f"""UPDATE {table} SET status = ?, staff_note = ?, decided_by = ?, decided_at = ?
+                WHERE {key} = ? AND status = ?""",
+            (status, note, staff, datetime.now(timezone.utc).isoformat(), record_id, waiting),
+        ).rowcount
+        if not changed and not conn.execute(
+            f"SELECT 1 FROM {table} WHERE {key} = ?", (record_id,)
+        ).fetchone():
+            raise LookupError(record_id)
+    return bool(changed)
 
 
 def refund_exists(customer_id, transaction_id):
@@ -218,6 +267,7 @@ def create_ticket(
         "issue": issue,
         "status": "open",
         "created_at": created_at,
+        "staff_note": None,
     }
 
 
@@ -228,7 +278,7 @@ def _dispute_prefix(transaction_id):
 def _find_dispute(conn, customer_id, transaction_id):
     prefix = _dispute_prefix(transaction_id)
     row = conn.execute(
-        """SELECT ticket_id, customer_id, issue, status, created_at FROM support_tickets
+        """SELECT ticket_id, customer_id, issue, status, created_at, staff_note FROM support_tickets
            WHERE customer_id = ? AND substr(issue, 1, ?) = ? LIMIT 1""",
         (customer_id, len(prefix), prefix),
     ).fetchone()
@@ -254,7 +304,7 @@ def create_dispute_ticket(ticket_id, customer_id, transaction_id, details):
             (ticket_id, customer_id, issue, created_at),
         )
     return {"ticket_id": ticket_id, "customer_id": customer_id, "issue": issue,
-            "status": "open", "created_at": created_at}
+            "status": "open", "created_at": created_at, "staff_note": None}
 
 
 def get_tickets(customer_id):
@@ -267,7 +317,8 @@ def get_tickets(customer_id):
             customer_id,
             issue,
             status,
-            created_at
+            created_at,
+            staff_note
         FROM support_tickets
         WHERE customer_id = ?
         ORDER BY id DESC

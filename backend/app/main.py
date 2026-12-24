@@ -7,6 +7,7 @@ load_dotenv()
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from app.auth.dependencies import get_current_user
@@ -15,6 +16,7 @@ from memory.conversation_memory import conversation_memory
 from app.database import init_database, confirm_policy_review
 from app.rag.policy import OFFER, REVIEW_COMMAND
 from app.auth.routes import router as auth_router
+from app.staff.routes import router as staff_router
 from tools.support_tools import open_transfer_dispute, request_refund
 import re
 import time
@@ -74,6 +76,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth_router)
+app.include_router(staff_router)
 request_tracker = defaultdict(deque)
 
 @app.middleware("http")
@@ -122,7 +125,7 @@ async def validation_exception_handler(request, exc):
         content={
             "success": False,
             "error": "Invalid request data.",
-            "details": exc.errors(),
+            "details": jsonable_encoder(exc.errors(), custom_encoder={ValueError: str}),
         },
     )
 

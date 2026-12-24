@@ -3,6 +3,7 @@ import sqlite3
 from datetime import date, timedelta
 from app.database import (
     create_refund,
+    refund_active,
     refund_exists,
     create_ticket,
     create_dispute_ticket,
@@ -170,7 +171,7 @@ def find_duplicates(customer_id: str, transaction: dict):
 def last_copy(customer_id: str, transaction: dict):
     """True when every other copy of a repeated charge has a refund request."""
     others = find_duplicates(customer_id, transaction)
-    return bool(others) and all(refund_exists(customer_id, t) for t in others)
+    return bool(others) and all(refund_active(customer_id, t) for t in others)
 
 
 def check_customer(customer_id: str):
@@ -396,7 +397,11 @@ def check_failed_transfer(customer_id: str, transaction_id: str):
         return result | {"state": "not_debited", "message": f"{label} failed and your account was not debited."}
     if transfer.get("reversed"):
         return result | {"state": "reversed", "message": f"{label} failed and the money has been reversed to your account."}
-    if ticket := dispute_ticket(customer_id, transaction_id):
+    ticket = dispute_ticket(customer_id, transaction_id)
+    if ticket and ticket["status"] == "resolved":
+        return result | {"state": "dispute_closed", "message": (
+            f"{label} failed and our team closed the investigation. Their note: {ticket['staff_note']}")}
+    if ticket:
         return result | {"state": "disputed", "message": (
             f"{label} failed and is already under investigation. Ticket {ticket['ticket_id']} ({ticket['status']}).")}
 

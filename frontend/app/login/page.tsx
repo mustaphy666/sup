@@ -69,6 +69,14 @@ export default function LoginPage() {
           {register ? "Create your account" : "Welcome back"}
         </p>
 
+        {register && (
+          <p className="mb-6 rounded-lg border border-zinc-700 p-3 text-sm leading-6 text-zinc-300">
+            This is a demo, so sign up as one of its sample customers:
+            tunde@example.com or amaka@example.com. The account opens with
+            sample payments already in it.
+          </p>
+        )}
+
         <label className="text-sm">Email</label>
 
         <input
