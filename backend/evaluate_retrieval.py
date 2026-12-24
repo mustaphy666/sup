@@ -53,7 +53,7 @@ EXTRA_UNKNOWN = (
     "Can I pay my subscription in euros?", "What is the ticket response deadline?",
     "Can I cancel my subscription?", "Does a refund include shipping fees?",
     "Where is the nearest office?", "What is my account password reset link?",
-    "Refund policy?", "How much does human assistance cost?",
+    "Shipping policy?", "How much does human assistance cost?",
 )
 
 

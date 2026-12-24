@@ -21,6 +21,7 @@ type Transaction = {
   currency: string;
   description: string;
   date: string;
+  reversed?: boolean;
   status: string;
 };
 
@@ -65,6 +66,9 @@ export default function Home() {
 
   const [tickets, setTickets] =
     useState<Ticket[]>([]);
+
+  const [quickReplies, setQuickReplies] =
+    useState<string[]>([]);
 
   const [lastActions, setLastActions] =
     useState<string[]>([]);
@@ -170,7 +174,7 @@ export default function Home() {
 
       const data = await response.json();
 
-      setCustomer(data.customer);
+      setCustomer(data.customer?.customer ?? null);
 
       setTransactions(
         data.transactions?.transactions || []
@@ -238,8 +242,8 @@ export default function Home() {
     ]);
   }
 
-  async function sendMessage() {
-    const message = input.trim();
+  async function sendMessage(preset?: string) {
+    const message = (preset ?? input).trim();
 
     if (!message || loading) return;
 
@@ -254,6 +258,7 @@ export default function Home() {
     setInput("");
     setLoading(true);
     setLastActions([]);
+    setQuickReplies([]);
 
     try {
       const response = await fetch(
@@ -289,6 +294,10 @@ export default function Home() {
       ]);
 
       setLastActions(data.actions || []);
+      setQuickReplies([
+        ...(data.confirm ? [data.confirm] : []),
+        ...(data.review_offered ? ["Request human review"] : []),
+      ]);
 
       await refreshCustomerData();
     } catch (error) {
@@ -321,6 +330,7 @@ export default function Home() {
 
       setMessages([]);
       setLastActions([]);
+      setQuickReplies([]);
     } catch (error) {
       console.error(error);
     }
@@ -560,7 +570,7 @@ export default function Home() {
                   >
 
                     <div
-                      className={`max-w-[78%] rounded-2xl px-5 py-3 text-sm leading-6 ${
+                      className={`max-w-[78%] whitespace-pre-wrap rounded-2xl px-5 py-3 text-sm leading-6 ${
                         message.role === "user"
                           ? "bg-white text-black"
                           : "bg-zinc-900 border border-zinc-800 text-zinc-200"
@@ -686,6 +696,20 @@ export default function Home() {
 
           <div className="max-w-3xl mx-auto">
 
+            {quickReplies.length > 0 && !loading && (
+              <div className="flex flex-wrap gap-2 mb-3">
+                {quickReplies.map((reply) => (
+                  <button
+                    key={reply}
+                    onClick={() => sendMessage(reply)}
+                    className="border border-zinc-600 rounded-xl px-4 py-2 text-sm hover:bg-zinc-800 transition"
+                  >
+                    {reply}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="flex items-end gap-3 bg-zinc-900 border border-zinc-700 rounded-2xl p-2 focus-within:border-zinc-500">
 
               <textarea
@@ -710,7 +734,7 @@ export default function Home() {
               />
 
               <button
-                onClick={sendMessage}
+                onClick={() => sendMessage()}
                 disabled={
                   loading || !input.trim()
                 }
@@ -836,7 +860,7 @@ export default function Home() {
 
                     <span className="text-xs font-medium">
                       {transaction.currency}
-                      {transaction.amount.toFixed(2)}
+                      {transaction.amount.toLocaleString("en-NG", { minimumFractionDigits: 2 })}
                     </span>
 
                   </div>
@@ -851,8 +875,14 @@ export default function Home() {
                       {transaction.date}
                     </span>
 
-                    <span className="text-[10px] text-green-500">
-                      {transaction.status}
+                    <span className={`text-[10px] ${
+                      transaction.reversed || transaction.status === "completed"
+                        ? "text-green-500"
+                        : transaction.status === "failed"
+                          ? "text-red-400"
+                          : "text-amber-400"
+                    }`}>
+                      {transaction.reversed ? "reversed" : transaction.status}
                     </span>
 
                   </div>
@@ -919,7 +949,7 @@ export default function Home() {
 
                   <p className="text-xs mt-2">
                     {refund.currency}
-                    {refund.amount.toFixed(2)}
+                    {refund.amount.toLocaleString("en-NG", { minimumFractionDigits: 2 })}
                   </p>
 
                   <p className="text-[10px] text-zinc-600 mt-1">

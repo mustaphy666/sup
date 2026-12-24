@@ -16,6 +16,14 @@ def application(tmp_path_factory):
         def forbidden(*args, **kwargs):
             raise AssertionError("External network/API access is forbidden in tests")
 
+        def local_only(original):
+            # Windows event loops connect to themselves over 127.0.0.1 at startup.
+            def guarded(sock, address):
+                if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1"):
+                    return original(sock, address)
+                return forbidden()
+            return guarded
+
         def offline_gemini(**kwargs):
             client = Mock()
             client.models.embed_content = Mock(side_effect=forbidden)
@@ -23,8 +31,8 @@ def application(tmp_path_factory):
             client.aio.models.generate_content = AsyncMock(side_effect=forbidden)
             return client
 
-        patch.setattr(socket.socket, "connect", forbidden)
-        patch.setattr(socket.socket, "connect_ex", forbidden)
+        patch.setattr(socket.socket, "connect", local_only(socket.socket.connect))
+        patch.setattr(socket.socket, "connect_ex", local_only(socket.socket.connect_ex))
         from google import genai
         import qdrant_client
 

@@ -1,7 +1,7 @@
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 
 import pytest
@@ -16,6 +16,7 @@ def support(client, monkeypatch):
         "transaction_id": "shared",
         "amount": 12.50,
         "currency": "USD",
+        "date": date.today().isoformat(),
         "status": "completed",
     }
     transactions = {

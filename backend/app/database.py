@@ -76,13 +76,26 @@ def create_refund(
     amount,
     currency,
     reason,
+    duplicate_ids=(),
 ):
+    """Save a refund. Returns None if it would refund every copy of a repeated charge."""
     conn = get_connection()
 
     created_at = datetime.now(timezone.utc).isoformat()
 
     try:
         conn.execute("BEGIN IMMEDIATE")
+
+        # Checked inside the write lock so parallel requests cannot both pass.
+        if duplicate_ids:
+            marks = ",".join("?" * len(duplicate_ids))
+            refunded = conn.execute(
+                f"SELECT COUNT(*) FROM refunds WHERE customer_id = ? AND transaction_id IN ({marks})",
+                (customer_id, *duplicate_ids),
+            ).fetchone()[0]
+            if refunded >= len(duplicate_ids):
+                conn.rollback()
+                return None
 
         conn.execute(
             """
@@ -206,6 +219,42 @@ def create_ticket(
         "status": "open",
         "created_at": created_at,
     }
+
+
+def _dispute_prefix(transaction_id):
+    return f"Transfer dispute {transaction_id}:"
+
+
+def _find_dispute(conn, customer_id, transaction_id):
+    prefix = _dispute_prefix(transaction_id)
+    row = conn.execute(
+        """SELECT ticket_id, customer_id, issue, status, created_at FROM support_tickets
+           WHERE customer_id = ? AND substr(issue, 1, ?) = ? LIMIT 1""",
+        (customer_id, len(prefix), prefix),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def dispute_ticket(customer_id, transaction_id):
+    with closing(get_connection()) as conn:
+        return _find_dispute(conn, customer_id, transaction_id)
+
+
+def create_dispute_ticket(ticket_id, customer_id, transaction_id, details):
+    """Create the only dispute for a transfer, or return None if one exists."""
+    created_at = datetime.now(timezone.utc).isoformat()
+    issue = f"{_dispute_prefix(transaction_id)} {details}"
+    with closing(get_connection()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if _find_dispute(conn, customer_id, transaction_id):
+            return None
+        conn.execute(
+            """INSERT INTO support_tickets (ticket_id, customer_id, issue, status, created_at)
+               VALUES (?, ?, ?, 'open', ?)""",
+            (ticket_id, customer_id, issue, created_at),
+        )
+    return {"ticket_id": ticket_id, "customer_id": customer_id, "issue": issue,
+            "status": "open", "created_at": created_at}
 
 
 def get_tickets(customer_id):

@@ -150,12 +150,15 @@ class ConversationMemory:
             cursor = connection.cursor()
             cursor.execute(
                 """
-                SELECT role, content
-                FROM conversations
-                WHERE conversation_id = ?
-                AND customer_id = ?
+                SELECT role, content FROM (
+                    SELECT id, role, content
+                    FROM conversations
+                    WHERE conversation_id = ?
+                    AND customer_id = ?
+                    ORDER BY id DESC
+                    LIMIT ?
+                )
                 ORDER BY id ASC
-                LIMIT ?
                 """,
                 (
                     conversation_id,

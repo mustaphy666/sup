@@ -1,0 +1,11 @@
+SUPPORTFLOW TRANSFER POLICY
+
+If a transfer fails after your account was debited, the money is reversed to the same account.
+
+Reversals for failed transfers normally complete within 3 days of the transfer date.
+
+If a failed transfer has not been reversed after 3 days, SupportFlow can open a dispute for a human to investigate.
+
+A pending transfer may still succeed. Customers should not send the money again until its status changes.
+
+Failed transfers are handled by reversal or dispute. They are not refunded as purchases.

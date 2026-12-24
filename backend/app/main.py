@@ -15,6 +15,8 @@ from memory.conversation_memory import conversation_memory
 from app.database import init_database, confirm_policy_review
 from app.rag.policy import OFFER, REVIEW_COMMAND
 from app.auth.routes import router as auth_router
+from tools.support_tools import open_transfer_dispute, request_refund
+import re
 import time
 from collections import defaultdict, deque
 
@@ -139,6 +141,7 @@ class ChatResponse(BaseModel):
     response: str
     actions: list[str] = Field(default_factory=list)
     review_offered: bool = False
+    confirm: str | None = None
 
 
 # ============================================================
@@ -178,6 +181,32 @@ async def chat(
         return ChatResponse(
             customer_id=customer_id, conversation_id=conversation_id,
             response=receipt, actions=["Used tool: create_support_ticket"],
+        )
+
+    # Only the customer's own words can submit a refund or dispute, never the model.
+    command = re.fullmatch(r"\s*confirm (refund|dispute) (TXN\w+)\s*\.?\s*", customer_message, re.I)
+    if command:
+        kind, transaction_id = command[1].lower(), command[2].upper()
+        conversation_memory.save_message(conversation_id, customer_id, "user", customer_message)
+        if kind == "refund":
+            outcome = request_refund(customer_id, transaction_id, "Confirmed by the customer in chat.")
+        else:
+            outcome = open_transfer_dispute(customer_id, transaction_id)
+        if outcome["success"] and kind == "refund":
+            record = outcome["refund"]
+            reply = (f"Refund request {record['refund_id']} for {transaction_id} was submitted and is "
+                     f"{record['status']}. It still needs review, so no money has been returned yet.")
+        elif outcome["success"]:
+            record = outcome["ticket"]
+            reply = (f"Your dispute for {transaction_id} was sent to our team. "
+                     f"Ticket {record['ticket_id']} ({record['status']}).")
+        else:
+            reply = f"I couldn't submit that {kind}. {outcome['error']}"
+        logger.info("money_action kind=%s submitted=%d", kind, outcome["success"])
+        conversation_memory.save_message(conversation_id, customer_id, "assistant", reply)
+        return ChatResponse(
+            customer_id=customer_id, conversation_id=conversation_id, response=reply,
+            actions=[f"Submitted {kind}"] if outcome["success"] else [],
         )
 
     # --------------------------------------------------------
@@ -243,6 +272,7 @@ async def chat(
         response=response_text,
         actions=actions,
         review_offered=review_offered,
+        confirm=result.get("confirm"),
     )
 
 @app.get("/auth/me")

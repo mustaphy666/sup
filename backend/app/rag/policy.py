@@ -9,6 +9,7 @@ STOP = set("""
 a an the is am are was were be it i me my you your we can could would should
 how what when why where who to of in on at for with by and or do does did
 get tell about please want need know have has been that this if will may
+safe here receive bot abeg dem wan una dey don wetin fit oga biko
 policy policies supportflow mean details help work see share
 """.split())
 FORMS = {
@@ -17,8 +18,23 @@ FORMS = {
     "twice": "duplicate", "submitting": "submit", "submitted": "submit",
     "submission": "submit", "guaranteed": "guarantee", "initially": "initial",
     "verified": "verify", "verifies": "verify", "passwords": "password",
+    "billed": "charge", "debited": "charge", "debit": "charge", "deducted": "charge",
+    "transfers": "transfer", "reversals": "reversal",
+    "send": "provide", "double": "duplicate",
     "agent": "human", "representative": "human", "transactions": "transaction",
 }
+
+
+# Everyday wording mapped to the vocabulary the policies use.
+PHRASES = [(re.compile(pattern), value) for pattern, value in (
+    (r"\b(?:(?:get|collect) )?(?:my |the )?money back\b", "refund"),
+    (r"\b(?:two times|2 times|2x)\b", "duplicate"),
+    (r"\b(?:otp|one time pin)s?\b", "one time password"),
+    (r"\b(?:real person|human being)\b", "human assistance"),
+    (r"\bcase (?:reference|number)\b", "ticket id"),
+    (r"\bgets? stuck\b", "cannot resolved"),
+    (r"\bas soon as\b", "completed"),
+)]
 
 
 def corpus(directory):
@@ -40,8 +56,39 @@ def corpus(directory):
 
 
 def terms(text):
-    return [FORMS.get(t, t) for t in re.findall(r"[a-z0-9]+", text.lower())
-            if t not in STOP]
+    text = " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+    for pattern, value in PHRASES:
+        text = pattern.sub(value, text)
+    return [FORMS.get(t, t) for t in text.split() if t not in STOP]
+
+
+def overview(passages, message):
+    """Every paragraph of one policy, when the customer asks for it by name."""
+    if not re.search(r"\b(?:polic(?:y|ies)|rules?)\b", message, re.I):
+        return []
+    wanted = set(terms(message)) - {"rule", "rules"}
+    if len(wanted) != 1:
+        return []
+    return [key for key in passages if key.split(":")[0] == f"{next(iter(wanted))}_policy"]
+
+
+OWN_DATA = {
+    "account": {"subscription", "plan", "current", "currently", "account", "active", "status", "which"},
+    "refund": {"refund", "request", "transaction", "charge", "duplicate", "payment"},
+    "transfer": {"transfer", "failed", "fail", "reversed", "reverse", "reversal", "money", "charge",
+                 "pending", "status", "account", "back", "refund", "yet", "still", "not", "enter"},
+}
+
+
+def own_data_question(message, kind):
+    """True only when the whole message is about the customer's own records."""
+    if not re.search(r"\b(?:my|i|i'm|me)\b", message, re.I) or re.search(
+        r"\b(?:polic\w*|rules?|cost|price|fees?)\b"
+        + ("" if kind == "transfer" else r"|\b(?:when|how)\b"), message, re.I
+    ):
+        return False
+    text = re.sub(r"\bTXN\w+|[$₦£€]?\d[\d,.]*", " ", message, flags=re.I)
+    return set(terms(text)) <= OWN_DATA[kind]
 
 
 def build_ranker(passages):
@@ -72,7 +119,7 @@ REFUSAL = "I couldn't verify that from SupportFlow's policies. Please contact su
 
 def lookup(directory, query):
     passages, _ = corpus(directory)
-    keys = build_ranker(passages)(query)[:3]
+    keys = overview(passages, query) or build_ranker(passages)(query)[:3]
     return {"success": True, "results": [
         {"source": key, "content": passages[key]} for key in keys
     ]}
@@ -89,7 +136,7 @@ def explicit_policy(message):
 
 def policy_question(message):
     return explicit_policy(message) or bool(
-        re.search(r"\b(refunds?|tickets?|account|eligible|eligibility)\b", message, re.I)
+        re.search(r"\b(refunds?|tickets?|account|transfers?|reversals?|eligible|eligibility)\b", message, re.I)
         and re.search(r"\b(can|should|how|why|does|when|what|will|are)\b", message, re.I))
 
 
@@ -115,6 +162,13 @@ def assess(directory, message, evidence, *, retrieval_failed=False):
         passages, _ = corpus(directory)
         if not passages:
             return Decision("empty_corpus")
+        whole = overview(passages, message)
+        if whole:
+            pages = [{"source": key, "content": passages[key]} for key in whole]
+            if any(page not in evidence for page in pages):
+                return Decision("unverified_source")
+            return Decision("verified", "\n\n".join(
+                f'{page["content"]} [{page["source"]}]' for page in pages))
         current = [{"source": key, "content": passages[key]}
                    for key in build_ranker(passages)(message)[:3]]
     except (OSError, UnicodeError):
@@ -142,3 +196,41 @@ def assess(directory, message, evidence, *, retrieval_failed=False):
 
 def verified_answer(directory, message, evidence):
     return assess(directory, message, evidence).answer
+
+
+def catalogue(directory):
+    """All current passages, labelled so the model can point at them."""
+    passages, _ = corpus(directory)
+    return "\n".join(f"[{key}] {text}" for key, text in passages.items())
+
+
+CLOSEST = "I couldn't find that exact detail in our policies. The closest policy text says:"
+
+
+def select(directory, passage_ids, answers_question=True):
+    """Quote the passages the model chose. It supplies IDs only, never wording."""
+    try:
+        passages, _ = corpus(directory)
+    except (OSError, UnicodeError):
+        return Decision("lookup_error")
+    if not isinstance(passage_ids, (list, tuple)):
+        return Decision("invalid_selection")
+    ids = list(dict.fromkeys(str(i).strip().strip("[]") for i in passage_ids))
+    if not ids:
+        return Decision("no_match")
+    if any(i not in passages for i in ids):
+        return Decision("unverified_source")
+    quoted = "\n\n".join(f"{passages[i]} [{i}]" for i in ids)
+    if answers_question is not True:
+        # Related text is useful, but must not look like an answer.
+        return Decision("related_only", f"{CLOSEST}\n\n{quoted}")
+    return Decision("verified", quoted)
+
+
+def verified(directory, message):
+    """Whether the current policies fully answer this message."""
+    try:
+        evidence = lookup(directory, message)["results"]
+    except (OSError, UnicodeError):
+        return False
+    return assess(directory, message, evidence).confidence == "high"

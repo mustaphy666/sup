@@ -199,7 +199,7 @@ Example:
 
 ```text
 User:
-"Can I get a refund for my $49.99 charge?"
+"Can I get a refund for my ₦15,000 charge?"
 
              ↓
 
@@ -399,6 +399,7 @@ Add:
 ```text
 GEMINI_API_KEY=your_gemini_api_key_here
 SECRET_KEY=
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 Generate a fresh `SECRET_KEY` with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
@@ -581,6 +582,43 @@ The system also includes protections such as:
 
 The AI is instructed not to invent transaction or refund information.
 
+### How policy answers work
+
+Gemini sees every policy paragraph with an ID and calls `answer_from_policy` with
+the IDs that answer the question. The backend checks each ID against the current
+files and shows the exact paragraph. Gemini never writes policy wording. An empty
+or unknown selection is refused and human review is offered. If Gemini reports that a
+passage is only related, it is labelled as the closest text and review is offered. A wrong choice would
+still quote real policy text, so relevance has to be measured with the live test.
+If Gemini skips the tool, the word matcher described below is the fallback.
+
+This suits a small policy set. Large ones need a search step to shortlist passages.
+
+Score it with your own key. Stop the backend first, because both open `qdrant_data`.
+
+```bash
+python evaluate_live.py --limit 5
+python evaluate_live.py
+python evaluate_live.py --fresh
+python evaluate_live.py --transfers
+```
+
+Results are saved to `live_results.json`. Do not tune wording rules on its questions.
+
+### Money actions need the customer's confirmation
+
+Gemini can propose a refund or dispute but cannot submit one. The reply includes a
+command such as `Confirm refund TXN1002`, and the chat shows it as a button. The
+backend accepts it only from the signed-in customer and repeats every check first.
+
+Failed transfers follow the record: already reversed, still within 3 days, or overdue
+and open to dispute. `REVERSAL_DAYS` is a demo rule, repeated in `transfer_policy.txt`.
+It is not a statement of any bank's or regulator's timeline.
+
+Refunds are accepted for 14 days after payment. This is a placeholder set by
+`REFUND_WINDOW_DAYS` in `tools/support_tools.py` and repeated in the refund policy.
+Demo payment dates are relative to the day the backend starts.
+
 ### Offline retrieval evaluation
 
 From `backend`, run `python evaluate_retrieval.py` for a JSON report.
@@ -590,7 +628,7 @@ optional Gemini/Qdrant whole-document search remains available separately.
 Policy lookup needs no embedding calls. Normal chat still uses Gemini for
 tool selection and may incur charges.
 
-After policy search, the backend replaces model prose with complete excerpts
+After a fallback search, the backend replaces model prose with complete excerpts
 and source IDs checked against current files and the original question.
 It declines if the top match is missing, the query is too vague or important
 terms are missing. Recognized policy questions can trigger local lookup if
@@ -621,6 +659,13 @@ answerable questions and 10 unsupported queries. Together with the original
 `challenge.unsupported_accepted` before interpreting averages. The challenge
 includes conversational paraphrases that lexical matching can miss.
 `--quotes` accepts case IDs from either set.
+The matcher's wording rules were tuned on this challenge set, so its score is
+optimistic. In a December 2026 check, 1 of 12 new questions cited the expected
+passage and all 10 new unsupported questions were refused.
+
+Asking for a policy by name, such as "What is your refund policy?", returns every
+paragraph of that policy. Questions only about the customer's own plan or refund
+are answered from tool results. Only one copy of a repeated charge can be refunded.
 
 Confidence is a rule-based evidence check. High requires a current top
 source, exact passages and full coverage of at least two substantive terms.
