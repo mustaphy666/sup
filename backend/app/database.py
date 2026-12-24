@@ -194,30 +194,49 @@ def refund_active(customer_id, transaction_id):
         ).fetchone() is not None
 
 
-def staff_queue():
-    """Every refund and ticket, newest first, for the staff page."""
+def staff_queue(only_customer=None):
+    """Refunds and tickets, newest first. Demo records are only shown to their own visitor."""
+    where, values = (
+        ("customer_id = ?", (only_customer,)) if only_customer
+        else ("customer_id NOT LIKE 'DEMO-%'", ())
+    )
     with closing(get_connection()) as conn:
         return {
-            "refunds": [dict(row) for row in conn.execute("SELECT * FROM refunds ORDER BY id DESC")],
-            "tickets": [dict(row) for row in conn.execute("SELECT * FROM support_tickets ORDER BY id DESC")],
+            name: [dict(row) for row in conn.execute(
+                f"SELECT * FROM {table} WHERE {where} ORDER BY id DESC", values)]
+            for name, table in (("refunds", "refunds"), ("tickets", "support_tickets"))
         }
 
 
-def decide(kind, record_id, status, note, staff):
+def delete_old_demos(before):
+    """Remove demo visitors created before an ISO timestamp, with everything they wrote."""
+    with closing(get_connection()) as conn, conn:
+        old = [row[0] for row in conn.execute(
+            "SELECT customer_id FROM users WHERE customer_id LIKE 'DEMO-%' AND created_at < ?", (before,))]
+        for table in ("refunds", "support_tickets", "conversations", "users"):
+            conn.executemany(f"DELETE FROM {table} WHERE customer_id = ?", [(c,) for c in old])
+    return len(old)
+
+
+def decide(kind, record_id, status, note, staff, only_customer=None):
     """Record one final staff decision. Returns False if it was already decided."""
     table, key, waiting = {
         "refund": ("refunds", "refund_id", "pending"),
         "ticket": ("support_tickets", "ticket_id", "open"),
     }[kind]
+    scope, values = (
+        ("customer_id = ?", (only_customer,)) if only_customer
+        else ("customer_id NOT LIKE 'DEMO-%'", ())
+    )
     with closing(get_connection()) as conn, conn:
         # The status check is part of the update, so two agents cannot both decide.
         changed = conn.execute(
             f"""UPDATE {table} SET status = ?, staff_note = ?, decided_by = ?, decided_at = ?
-                WHERE {key} = ? AND status = ?""",
-            (status, note, staff, datetime.now(timezone.utc).isoformat(), record_id, waiting),
+                WHERE {key} = ? AND status = ? AND {scope}""",
+            (status, note, staff, datetime.now(timezone.utc).isoformat(), record_id, waiting, *values),
         ).rowcount
         if not changed and not conn.execute(
-            f"SELECT 1 FROM {table} WHERE {key} = ?", (record_id,)
+            f"SELECT 1 FROM {table} WHERE {key} = ? AND {scope}", (record_id, *values)
         ).fetchone():
             raise LookupError(record_id)
     return bool(changed)

@@ -43,96 +43,122 @@ CUSTOMERS = {
 }
 
 
-TRANSACTIONS = {
-    "CUST001": [
-        {
-            "transaction_id": "TXN1001",
-            "amount": 15000.00,
-            "currency": "₦",
-            "description": "Premium Subscription",
-            "date": days_ago(4),
-            "status": "completed",
-        },
-        {
-            "transaction_id": "TXN1002",
-            "amount": 15000.00,
-            "currency": "₦",
-            "description": "Premium Subscription",
-            "date": days_ago(4),
-            "status": "completed",
-        },
-        {
-            "transaction_id": "TXN1003",
-            "amount": 3500.00,
-            "currency": "₦",
-            "description": "Additional Storage",
-            "date": days_ago(2),
-            "status": "completed",
-        },
-        {
-            "transaction_id": "TXN1004",
-            "amount": 15000.00,
-            "currency": "₦",
-            "description": "Premium Subscription",
-            "date": days_ago(34),
-            "status": "completed",
-        },
-        {
-            "transaction_id": "TXN1005",
-            "kind": "transfer",
-            "amount": 25000.00,
-            "currency": "₦",
-            "description": "Transfer to account ending 4821",
-            "date": days_ago(1),
-            "status": "failed",
-            "debited": True,
-            "reversed": False,
-        },
-        {
-            "transaction_id": "TXN1006",
-            "kind": "transfer",
-            "amount": 40000.00,
-            "currency": "₦",
-            "description": "Transfer to account ending 7730",
-            "date": days_ago(6),
-            "status": "failed",
-            "debited": True,
-            "reversed": False,
-        },
-        {
-            "transaction_id": "TXN1007",
-            "kind": "transfer",
-            "amount": 8000.00,
-            "currency": "₦",
-            "description": "Transfer to account ending 4821",
-            "date": days_ago(9),
-            "status": "failed",
-            "debited": True,
-            "reversed": True,
-        },
-        {
-            "transaction_id": "TXN1008",
-            "kind": "transfer",
-            "amount": 12000.00,
-            "currency": "₦",
-            "description": "Transfer to account ending 1195",
-            "date": days_ago(0),
-            "status": "pending",
-            "debited": True,
-            "reversed": False,
-        },
-    ],
-    "CUST002": [
-        {
-            "transaction_id": "TXN2001",
-            "amount": 5000.00,
-            "currency": "₦",
-            "description": "Basic Subscription",
-            "date": days_ago(4),
-            "status": "completed",
-        }
-    ],
-}
+def sample_transactions():
+    """Fresh records with dates counted back from today."""
+    return {
+        "CUST001": [
+            {
+                "transaction_id": "TXN1001",
+                "amount": 15000.00,
+                "currency": "₦",
+                "description": "Premium Subscription",
+                "date": days_ago(4),
+                "status": "completed",
+            },
+            {
+                "transaction_id": "TXN1002",
+                "amount": 15000.00,
+                "currency": "₦",
+                "description": "Premium Subscription",
+                "date": days_ago(4),
+                "status": "completed",
+            },
+            {
+                "transaction_id": "TXN1003",
+                "amount": 3500.00,
+                "currency": "₦",
+                "description": "Additional Storage",
+                "date": days_ago(2),
+                "status": "completed",
+            },
+            {
+                "transaction_id": "TXN1004",
+                "amount": 15000.00,
+                "currency": "₦",
+                "description": "Premium Subscription",
+                "date": days_ago(34),
+                "status": "completed",
+            },
+            {
+                "transaction_id": "TXN1005",
+                "kind": "transfer",
+                "amount": 25000.00,
+                "currency": "₦",
+                "description": "Transfer to account ending 4821",
+                "date": days_ago(1),
+                "status": "failed",
+                "debited": True,
+                "reversed": False,
+            },
+            {
+                "transaction_id": "TXN1006",
+                "kind": "transfer",
+                "amount": 40000.00,
+                "currency": "₦",
+                "description": "Transfer to account ending 7730",
+                "date": days_ago(6),
+                "status": "failed",
+                "debited": True,
+                "reversed": False,
+            },
+            {
+                "transaction_id": "TXN1007",
+                "kind": "transfer",
+                "amount": 8000.00,
+                "currency": "₦",
+                "description": "Transfer to account ending 4821",
+                "date": days_ago(9),
+                "status": "failed",
+                "debited": True,
+                "reversed": True,
+            },
+            {
+                "transaction_id": "TXN1008",
+                "kind": "transfer",
+                "amount": 12000.00,
+                "currency": "₦",
+                "description": "Transfer to account ending 1195",
+                "date": days_ago(0),
+                "status": "pending",
+                "debited": True,
+                "reversed": False,
+            },
+        ],
+        "CUST002": [
+            {
+                "transaction_id": "TXN2001",
+                "amount": 5000.00,
+                "currency": "₦",
+                "description": "Basic Subscription",
+                "date": days_ago(4),
+                "status": "completed",
+            }
+        ],
+    }
+
+
+TRANSACTIONS = sample_transactions()
+
+# Each demo visitor gets a private copy of Tunde's account under an ID like this.
+DEMO_PREFIX = "DEMO-"
+
+
+def is_demo(customer_id: str) -> bool:
+    return customer_id.startswith(DEMO_PREFIX)
+
+
+def customer_record(customer_id: str):
+    if is_demo(customer_id):
+        return {**CUSTOMERS["CUST001"], "customer_id": customer_id}
+    return CUSTOMERS.get(customer_id)
+
+
+def customer_transactions(customer_id: str):
+    """Payments for a customer, or None if the customer is unknown."""
+    if is_demo(customer_id):
+        # Built on each call, so the 3-day examples stay true on a long-running server.
+        return sample_transactions()["CUST001"]
+    return TRANSACTIONS.get(customer_id)
 
 
 DUPLICATE_REFUNDED = (
@@ -161,7 +187,7 @@ def find_duplicates(customer_id: str, transaction: dict):
         return []
     return [
         other["transaction_id"]
-        for other in TRANSACTIONS.get(customer_id, [])
+        for other in (customer_transactions(customer_id) or [])
         if other["transaction_id"] != transaction["transaction_id"]
         and other["status"] == "completed"
         and all(other.get(key) == transaction[key] for key in keys)
@@ -176,7 +202,7 @@ def last_copy(customer_id: str, transaction: dict):
 
 def check_customer(customer_id: str):
 
-    customer = CUSTOMERS.get(customer_id)
+    customer = customer_record(customer_id)
 
     if not customer:
         return {
@@ -192,7 +218,7 @@ def check_customer(customer_id: str):
 
 def get_transactions(customer_id: str):
 
-    transactions = TRANSACTIONS.get(customer_id)
+    transactions = customer_transactions(customer_id)
 
     if transactions is None:
         return {
@@ -215,7 +241,7 @@ def check_refund_eligibility(
     transaction_id: str,
 ):
 
-    transactions = TRANSACTIONS.get(customer_id, [])
+    transactions = (customer_transactions(customer_id) or [])
 
     transaction = next(
         (
@@ -270,7 +296,7 @@ def request_refund(
     transaction_id: str,
     reason: str,
 ):
-    transactions = TRANSACTIONS.get(customer_id, [])
+    transactions = (customer_transactions(customer_id) or [])
 
     transaction = next(
         (
@@ -377,7 +403,7 @@ def get_customer_tickets(customer_id: str):
 def check_failed_transfer(customer_id: str, transaction_id: str):
     """Work out what should happen to a transfer from its record alone."""
     transfer = next(
-        (t for t in TRANSACTIONS.get(customer_id, [])
+        (t for t in (customer_transactions(customer_id) or [])
          if t["transaction_id"] == transaction_id and t.get("kind") == "transfer"),
         None,
     )

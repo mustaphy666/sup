@@ -74,6 +74,7 @@ export default function Home() {
 
   const [loading, setLoading] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const [demo, setDemo] = useState(false);
   const lastQuestion = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -131,6 +132,7 @@ export default function Home() {
 
     setToken(savedToken);
     setCustomerId(id);
+    setDemo(Boolean(user.demo));
 
     let conversation = localStorage.getItem(
       "supportflow_conversation_id"
@@ -273,6 +275,27 @@ export default function Home() {
     ]);
   }
 
+  function logout() {
+    localStorage.removeItem("supportflow_token");
+    localStorage.removeItem("supportflow_conversation_id");
+    sessionStorage.removeItem("supportflow_staff_token");
+    router.push("/login");
+  }
+
+  async function openStaffView() {
+    const response = await fetch(`${API_URL}/auth/demo/staff`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => null);
+    if (!response?.ok) {
+      logout();
+      return;
+    }
+    const data = await response.json();
+    sessionStorage.setItem("supportflow_staff_token", data.access_token);
+    router.push("/staff");
+  }
+
   async function sendMessage(preset?: string) {
     const message = (preset ?? input).trim();
 
@@ -307,6 +330,22 @@ export default function Home() {
           }),
         }
       );
+
+      if (response.status === 401) {
+        logout();
+        return;
+      }
+
+      if (response.status === 429) {
+        setMessages((previous) => [
+          ...previous,
+          {
+            role: "assistant",
+            content: "You're sending messages quickly. Please wait a minute and try again.",
+          },
+        ]);
+        return;
+      }
 
       if (!response.ok) {
         throw new Error("Chat request failed");
@@ -386,10 +425,6 @@ export default function Home() {
       }
     );
   }
-  function logout() {
-  localStorage.removeItem("supportflow_token");
-  router.push("/login");
-}
   return (
     <main className="h-dvh overflow-hidden bg-[#09090b] text-white flex">
       <RefreshOnReturn onReturn={refreshCustomerData} />
@@ -511,7 +546,8 @@ export default function Home() {
           <div>
 
             <h2 className="font-semibold">
-              Customer Support
+              <span className="sm:hidden">Support</span>
+              <span className="hidden sm:inline">Customer Support</span>
             </h2>
 
             <p className="hidden text-sm text-zinc-400 sm:block">
@@ -521,11 +557,19 @@ export default function Home() {
           </div>
 
           <div className="flex gap-2">
+            {demo && (
+              <button
+                onClick={openStaffView}
+                className="whitespace-nowrap rounded-lg bg-white px-3 py-2 text-sm font-medium text-black hover:bg-zinc-200"
+              >
+                Staff view
+              </button>
+            )}
             <button
               onClick={() => setShowAccount(true)}
               className="whitespace-nowrap text-sm text-zinc-300 hover:text-white border border-zinc-700 rounded-lg px-3 py-2 lg:hidden"
             >
-              My account
+              Account
             </button>
             <button
               onClick={clearChat}

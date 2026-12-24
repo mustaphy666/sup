@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -28,7 +29,7 @@ type Refund = Shared & {
 
 type Ticket = Shared & { ticket_id: string; issue: string };
 
-type Queue = { refunds: Refund[]; tickets: Ticket[] };
+type Queue = { refunds: Refund[]; tickets: Ticket[]; demo: boolean };
 
 function when(value: string | null) {
   return value
@@ -148,11 +149,24 @@ export default function StaffPage() {
             <button onClick={() => load(token)} className="rounded-lg border border-zinc-700 px-3 py-2 hover:bg-zinc-800">
               Refresh
             </button>
-            <button onClick={() => signOut()} className="rounded-lg border border-zinc-700 px-3 py-2 hover:bg-zinc-800">
-              Sign out
-            </button>
+            {queue?.demo ? (
+              <Link href="/" className="rounded-lg bg-white px-3 py-2 font-medium text-black hover:bg-zinc-200">
+                Back to customer
+              </Link>
+            ) : (
+              <button onClick={() => signOut()} className="rounded-lg border border-zinc-700 px-3 py-2 hover:bg-zinc-800">
+                Sign out
+              </button>
+            )}
           </div>
         </header>
+
+        {queue?.demo && (
+          <p className="mb-6 text-sm leading-6 text-zinc-300">
+            This is what a support agent sees. Decide on your own request, then go back
+            to the customer to see the reply.
+          </p>
+        )}
 
         <div className="mb-6 flex gap-2 text-sm">
           {[false, true].map((closed) => (

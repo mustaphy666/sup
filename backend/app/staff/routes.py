@@ -1,6 +1,7 @@
 """Staff sign-in, work queue and decisions. Customer tokens are never accepted here."""
 import hmac
 import logging
+from dataclasses import dataclass
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,15 +12,29 @@ from pydantic import BaseModel, Field, field_validator
 from app.auth.schemas import AuthResponse, LoginRequest
 from app.core import config
 from app.core.security import create_access_token, decode_access_token
-from app.database import decide, staff_queue
-from tools.support_tools import CUSTOMERS, TRANSACTIONS, find_duplicates
+from app.database import decide, get_user_by_id, staff_queue
+from tools.support_tools import (
+    customer_record, customer_transactions, find_duplicates, is_demo,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Staff"])
 bearer = HTTPBearer()
 
 
-def current_staff(credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
+@dataclass(frozen=True)
+class Staff:
+    email: str
+    only_customer: str | None = None  # Set for demo visitors.
+
+
+def current_staff(credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> Staff:
+    try:
+        user = get_user_by_id(decode_access_token(credentials.credentials, "demo_staff")["sub"])
+        if user and is_demo(user["customer_id"]):
+            return Staff("Demo staff", user["customer_id"])
+    except InvalidTokenError:
+        pass
     try:
         email = decode_access_token(credentials.credentials, "staff")["sub"]
     except InvalidTokenError:
@@ -27,7 +42,7 @@ def current_staff(credentials: HTTPAuthorizationCredentials = Depends(bearer)) -
     # Changing or removing STAFF_EMAIL ends existing staff sessions.
     if not email or not config.STAFF_PASSWORD or email != config.STAFF_EMAIL:
         raise HTTPException(status_code=401, detail="Please sign in as staff.")
-    return email
+    return Staff(email)
 
 
 @router.post("/auth/staff/login", response_model=AuthResponse)
@@ -42,14 +57,15 @@ async def staff_login(request: LoginRequest):
 
 
 @router.get("/staff/queue")
-def queue(staff: str = Depends(current_staff)):
-    records = staff_queue()
+def queue(staff: Staff = Depends(current_staff)):
+    records = staff_queue(staff.only_customer)
+    records["demo"] = staff.only_customer is not None
     for record in records["refunds"] + records["tickets"]:
-        customer = CUSTOMERS.get(record["customer_id"], {})
+        customer = customer_record(record["customer_id"]) or {}
         record["customer_name"] = customer.get("name", "Unknown customer")
         record["customer_email"] = customer.get("email", "")
     for refund in records["refunds"]:
-        payment = next((t for t in TRANSACTIONS.get(refund["customer_id"], [])
+        payment = next((t for t in customer_transactions(refund["customer_id"]) or []
                         if t["transaction_id"] == refund["transaction_id"]), None)
         refund["description"] = payment["description"] if payment else "Payment not found"
         refund["payment_date"] = payment["date"] if payment else None
@@ -78,7 +94,7 @@ class TicketDecision(RefundDecision):
 
 def save(kind, record_id, request, staff):
     try:
-        changed = decide(kind, record_id, request.decision, request.note, staff)
+        changed = decide(kind, record_id, request.decision, request.note, staff.email, staff.only_customer)
     except LookupError:
         raise HTTPException(status_code=404, detail=f"That {kind} was not found.")
     if not changed:
@@ -88,10 +104,10 @@ def save(kind, record_id, request, staff):
 
 
 @router.post("/staff/refunds/{refund_id}/decision")
-def decide_refund(refund_id: str, request: RefundDecision, staff: str = Depends(current_staff)):
+def decide_refund(refund_id: str, request: RefundDecision, staff: Staff = Depends(current_staff)):
     return save("refund", refund_id, request, staff)
 
 
 @router.post("/staff/tickets/{ticket_id}/decision")
-def decide_ticket(ticket_id: str, request: TicketDecision, staff: str = Depends(current_staff)):
+def decide_ticket(ticket_id: str, request: TicketDecision, staff: Staff = Depends(current_staff)):
     return save("ticket", ticket_id, request, staff)

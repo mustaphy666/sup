@@ -35,7 +35,9 @@ def verify_password(
     )
 
 
-def create_access_token(user_id: str, token_type: str = "access") -> str:
+def create_access_token(
+    user_id: str, token_type: str = "access", minutes: int = ACCESS_TOKEN_EXPIRE_MINUTES
+) -> str:
     """
     Generate a signed JWT access token.
     """
@@ -43,7 +45,7 @@ def create_access_token(user_id: str, token_type: str = "access") -> str:
     now = datetime.now(timezone.utc)
 
     expire = now + timedelta(
-        minutes=ACCESS_TOKEN_EXPIRE_MINUTES
+        minutes=minutes
     )
 
     payload = {

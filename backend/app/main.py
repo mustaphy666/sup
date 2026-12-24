@@ -16,8 +16,10 @@ from memory.conversation_memory import conversation_memory
 from app.database import init_database, confirm_policy_review
 from app.rag.policy import OFFER, REVIEW_COMMAND
 from app.auth.routes import router as auth_router
+from app.demo import limit_message, router as demo_router
 from app.staff.routes import router as staff_router
-from tools.support_tools import open_transfer_dispute, request_refund
+from tools.support_tools import is_demo, open_transfer_dispute, request_refund
+import hashlib
 import re
 import time
 from collections import defaultdict, deque
@@ -63,20 +65,10 @@ allowed_origins.extend(
     for origin in frontend_origins.split(",")
     if origin.strip()
 )
-print("DEBUG FRONTEND_URL:", repr(frontend_origins))
-print("DEBUG ALLOWED ORIGINS:", allowed_origins)
 
-app.add_middleware(
-
-    CORSMiddleware,
-    allow_origins=list(set(allowed_origins)),
-    allow_origin_regex=r"https://.*\.vercel\.app",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 app.include_router(auth_router)
 app.include_router(staff_router)
+app.include_router(demo_router)
 request_tracker = defaultdict(deque)
 
 @app.middleware("http")
@@ -86,15 +78,25 @@ async def rate_limit_middleware(request: Request, call_next):
 
     path = request.url.path
 
-    if path.startswith("/auth/"):
-        limit = 10
+    client_ip = request.client.host if request.client else "unknown"
+    # Behind a host such as Render every visitor can share one address, so signed-in
+    # requests are counted per session instead.
+    session = request.headers.get("authorization")
+    caller = hashlib.sha256(session.encode()).hexdigest() if session else client_ip
+
+    if path == "/auth/me":
+        limit = 60
+    elif path == "/auth/demo":
+        limit, caller = 30, client_ip
+    elif path.startswith("/auth/"):
+        # Sign-in attempts always count by address, whatever headers they carry.
+        limit, caller = 10, client_ip
     elif path == "/chat":
         limit = 20
     else:
         return await call_next(request)
 
-    client_ip = request.client.host if request.client else "unknown"
-    key = f"{client_ip}:{path}"
+    key = f"{caller}:{path}"
 
     now = time.time()
     window = 60
@@ -117,6 +119,17 @@ async def rate_limit_middleware(request: Request, call_next):
 
     return await call_next(request)
 
+
+# Added last so it is outermost: rate-limit replies need these headers too.
+app.add_middleware(
+
+    CORSMiddleware,
+    allow_origins=list(set(allowed_origins)),
+    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
@@ -212,6 +225,9 @@ async def chat(
             actions=[f"Submitted {kind}"] if outcome["success"] else [],
         )
 
+    if limit := limit_message(customer_id):
+        return ChatResponse(customer_id=customer_id, conversation_id=conversation_id, response=limit)
+
     # --------------------------------------------------------
     # GET PREVIOUS CONVERSATION
     # --------------------------------------------------------
@@ -286,6 +302,7 @@ async def get_authenticated_user(
         "user_id": current_user["user_id"],
         "email": current_user["email"],
         "customer_id": current_user["customer_id"],
+        "demo": is_demo(current_user["customer_id"]),
     }
 @app.get("/health")
 async def health_check():

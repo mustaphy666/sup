@@ -12,6 +12,11 @@ def application(tmp_path_factory):
         patch.setenv("DATABASE_PATH", str(tmp_path_factory.mktemp("bootstrap") / "test.db"))
         patch.setenv("SECRET_KEY", "offline-test-secret-not-for-production-123456")
         patch.setenv("GEMINI_API_KEY", "offline-test-key")
+        # Set explicitly so a developer's own .env cannot change the results.
+        patch.setenv("STAFF_EMAIL", "")
+        patch.setenv("STAFF_PASSWORD", "")
+        patch.setenv("DEMO_ENABLED", "true")
+        patch.setenv("GEMINI_MODEL", "")
 
         def forbidden(*args, **kwargs):
             raise AssertionError("External network/API access is forbidden in tests")

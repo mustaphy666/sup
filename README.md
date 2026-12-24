@@ -495,6 +495,8 @@ http://localhost:3000
 | GET    | `/customers/{id}`             | Retrieve customer information   |
 | GET    | `/customers/{id}/refunds`     | Retrieve refund requests        |
 | GET    | `/customers/{id}/tickets`     | Retrieve support tickets        |
+| POST   | `/auth/demo`                  | Start a private demo account    |
+| POST   | `/auth/demo/staff`            | Staff view of that demo only    |
 | POST   | `/auth/staff/login`           | Staff sign-in                   |
 | GET    | `/staff/queue`                | Refunds and tickets for staff   |
 | POST   | `/staff/refunds/{id}/decision` | Approve or reject a refund     |
@@ -608,6 +610,12 @@ python evaluate_live.py --transfers
 ```
 
 Results are saved to `live_results.json`. Do not tune wording rules on its questions.
+
+### Try the demo
+
+**Try the demo** gives each visitor a private copy of a sample customer for two
+hours, and a staff view limited to their own requests. Demo data is deleted after a
+day. Limits of 30 messages per visitor and 200 per day protect the Gemini quota.
 
 ### Staff page
 
